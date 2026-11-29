@@ -30,6 +30,10 @@ on:
 env:
   PHP_VERSION: ${{ inputs.php_version || '8.6.0' }}
 
+concurrency:
+  group: test-cross-compilation-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

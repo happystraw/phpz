@@ -28,6 +28,10 @@ env:
   # Match the default checkout, including the merge commit for fork PRs.
   PHPZ_REF: ${{ github.server_url }}/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
 
+concurrency:
+  group: test-phpz-skel-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   unix:
     name: test (${{ matrix.os }}, php 8.2)
