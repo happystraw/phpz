@@ -433,7 +433,7 @@ if ($actualDebug -ne '0') {
 }
 
 $libcFile = Join-Path $destinationPath 'libc.txt'
-# Keep the field roles aligned with scripts/build-windows.sh. Windows/MSVC
+# Keep the field roles aligned with scripts/build.sh. Windows/MSVC
 # does not use the crtbegin.o/crtend.o directory represented by cc_dir.
 @(
     '# The directory that contains stdlib.h.'

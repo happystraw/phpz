@@ -6,48 +6,52 @@
 .custom = { "section": "构建与测试" },
 ---
 
-在扩展工程目录中执行以下命令。PHP 完整版本和 NTS/ZTS 模式应与目标运行时一致，默认使用 NTS。
+在扩展工程目录执行命令。默认使用 PHP 8.6.0 NTS，版本和线程安全模式应与目标 PHP 一致。
 
 # [Linux 和 macOS 目标]($heading.id('unix-targets'))
 
 Linux 和 macOS 主机使用 Bash，Windows 主机使用 PowerShell。从 [PHP SDK 发布页](https://github.com/happystraw/php-extension-sdk/releases) 选择版本。目标由架构 `x86_64` 或 `aarch64` 与平台 `linux-gnu`（glibc）、`linux-musl` 或 `macos` 组成。Bash 下用 `--zts` 选择 ZTS，额外的 Zig 参数放在 `--` 后。
 
 ```sh
-/path/to/phpz/scripts/build-unix.sh --php-version 8.6.0 --target aarch64-linux-gnu --zts -- -Doptimize=ReleaseFast
-/path/to/phpz/scripts/build-unix.sh --php-version 8.6.0 --target x86_64-linux-musl
-/path/to/phpz/scripts/build-unix.sh --php-version 8.6.0 --target aarch64-macos
+/path/to/phpz/scripts/build.sh --php-version 8.6.0 --target aarch64-linux-gnu --zts -- -Doptimize=ReleaseFast
+/path/to/phpz/scripts/build.sh --php-version 8.6.0 --target x86_64-linux-musl
+/path/to/phpz/scripts/build.sh --php-version 8.6.0 --target aarch64-macos
 ```
 
-校验通过的 SDK 缓存在 `$XDG_CACHE_HOME/phpz/sdk`（默认 `~/.cache/phpz/sdk`）。相同 PHP 版本、目标和线程安全模式的构建会复用缓存的头文件。
+使用 `--php-sdk-dir PATH` 或 `-PhpSdkDir PATH` 可指定包含 `include/main/php.h` 的 PHP SDK 根目录。省略路径时先查缓存，缺失才下载。带版本的目标（例如 `aarch64-macos.15.0`）必须与 SDK 目标完全一致。
 
-在 Windows PowerShell 中使用相同的 SDK 和目标，默认缓存目录为 `%LOCALAPPDATA%/phpz/sdk`。目标 PHP 启用了线程安全时添加 `-Zts`。
+优先使用 `PHPZ_CACHE_DIR` 指定的完整缓存目录，其次使用 `$XDG_CACHE_HOME/phpz`，默认 `~/.cache/phpz`。PHP SDK 按版本、平台和线程安全模式保存在 `sdk/php/` 下。
+
+Windows PowerShell 支持相同目标和 SDK，使用 `-Zts` 选择线程安全模式。
 
 ```powershell
-C:\path\to\phpz\scripts\build-unix.ps1 -PhpVersion 8.6.0 -Target aarch64-linux-gnu -ZigArgs @('-Doptimize=ReleaseFast')
+C:\path\to\phpz\scripts\build.ps1 -PhpVersion 8.6.0 -Target aarch64-linux-gnu -ZigArgs @('-Doptimize=ReleaseFast')
 ```
 
-使用 `Get-Help C:\path\to\phpz\scripts\build-unix.ps1 -Full` 查看全部参数和示例。
+使用 `Get-Help C:\path\to\phpz\scripts\build.ps1 -Full` 查看全部参数和示例。
 
 # [Windows x64 MSVC 目标]($heading.id('windows-target'))
 
 两个脚本都面向非 Debug 版 PHP。如果目标是 Debug 版 PHP，请使用匹配的 Debug 开发包，按 [Windows MSVC 原生构建说明]($link.page('development/windows').ref('windows-msvc'))添加 `-Dwindows-debug=true`。
 
-## [在 Linux 上构建]($heading.id('from-linux'))
+## [在 Linux 或 macOS 上构建]($heading.id('from-linux'))
 
 ```sh
-/path/to/phpz/scripts/build-windows.sh --php-version 8.6.0 --nts
+/path/to/phpz/scripts/build.sh --target x86_64-windows-msvc --php-version 8.6.0 --nts
 ```
 
-脚本默认使用 PHP `8.6.0`，支持 `8.2`–`8.6` 的 `major.minor.patch`，也可带 `alpha`、`beta` 或 `RC` 后缀；预发布版本从 PHP Windows QA 下载目录获取开发包。各工程共用 `${XDG_CACHE_HOME:-$HOME/.cache}/phpz/windows/linux` 下的 Windows SDK 和 PHP 开发包。依赖 `zig`、`curl`、`tar`、`unzip` 和 `flock`；通过 xwin 准备 Windows SDK 的过程包含接受 Microsoft 许可。
+Windows 目标支持 PHP 8.2–8.6，包括带序号的 alpha、beta 和 RC 版本。使用 `--windows-sdk-dir PATH`（PowerShell 使用 `-WindowsSdkDir PATH`）可指定包含 `crt/` 和 `sdk/` 的 xwin 工具链。两个 SDK 路径都指定时可离线准备 SDK。
+
+缓存缺失时，脚本直接下载宿主架构对应的 xwin，校验 SHA-256 后准备 MSVC 工具链。Linux 和 Windows 使用上游发布包，macOS 使用固定摘要的 [cargo-quickinstall 发行包](https://github.com/cargo-bins/cargo-quickinstall/releases/tag/xwin-0.10.0)，支持 Intel 和 Apple Silicon。运行 xwin 会接受 Microsoft SDK 许可。
 
 ## [在 Windows PowerShell 中构建]($heading.id('from-windows-powershell'))
 
-在 Windows x64 的扩展工程目录中运行以下脚本，可自动下载 PHP 官方开发包，并由 xwin 准备 MSVC 头文件和库。运行时会通过 xwin 接受 Microsoft SDK 许可。各工程共用 `%LOCALAPPDATA%/phpz/windows/win32` 下的 SDK，设置 `XDG_CACHE_HOME` 后使用该目录作为缓存根路径，默认构建 NTS，线程安全版加 `-Zts`。
+在 Windows x64 的扩展工程目录执行。线程安全版 PHP 添加 `-Zts`。
 
 ```powershell
-C:\path\to\phpz\scripts\build-windows.ps1 -PhpVersion 8.6.0 -ZigArgs @('-Doptimize=ReleaseFast')
+C:\path\to\phpz\scripts\build.ps1 -Target x86_64-windows-msvc -PhpVersion 8.6.0 -ZigArgs @('-Doptimize=ReleaseFast')
 ```
 
-使用 `Get-Help C:\path\to\phpz\scripts\build-windows.ps1 -Full` 查看全部参数和示例。
+使用 `Get-Help C:\path\to\phpz\scripts\build.ps1 -Full` 查看全部参数和示例。
 
 在目标 Windows PHP 上按[在 Windows 上构建]($link.page('development/windows'))加载 DLL，再运行 [PHPT 测试]($link.page('development/testing'))验证扩展行为。

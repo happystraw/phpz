@@ -5,9 +5,8 @@ on:
     branches: ["dev"]
     paths: &cross_compilation_paths
       - ".github/workflows/test-cross-compilation.yml"
-      - "scripts/build-unix.*"
-      - "scripts/build-windows.*"
-      - "scripts/test-windows.sh"
+      - "scripts/build.sh"
+      - "scripts/build.ps1"
       - "build/**"
       - "src/**"
       - "tests/**"
@@ -22,11 +21,14 @@ on:
   workflow_dispatch:
     inputs:
       php_version:
-        description: Exact PHP release with published SDKs (e.g. 8.5.13)
+        description: Exact PHP release with published SDKs (e.g. 8.6.0)
         type: string
         required: true
         default: '8.6.0'
   workflow_call:
+
+env:
+  PHP_VERSION: ${{ inputs.php_version || '8.6.0' }}
 
 permissions:
   contents: read
@@ -37,17 +39,18 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
-      PHP_VERSION: ${{ inputs.php_version || '8.6.0' }}
-      XWIN_VERSION: '0.10.0'
+      PHPZ_CACHE_DIR: ${{ github.workspace }}/.phpz-cache
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v5
-      - uses: mlugg/setup-zig@v2
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
 
-      - name: Compile Linux and macOS extensions
+      - name: Build Linux and macOS extensions with Bash (NTS and ZTS)
         if: runner.os != 'Windows'
         shell: bash
         working-directory: examples/my_php_extension
@@ -56,13 +59,17 @@ jobs:
             for platform in linux-gnu linux-musl macos; do
               for mode in nts zts; do
                 rm -f modules/my_php_extension.so
-                ../../scripts/build-unix.sh --php-version "$PHP_VERSION" --target "$arch-$platform" "--$mode" -- -Doptimize=ReleaseFast
+                ../../scripts/build.sh --php-version "$PHP_VERSION" --target "$arch-$platform" "--$mode" -- -Doptimize=ReleaseFast
                 test -s modules/my_php_extension.so
+                if [[ "$mode" == nts && "$platform" != linux-musl ]]; then
+                  mkdir -p "$RUNNER_TEMP/cross/$platform/$arch"
+                  cp modules/my_php_extension.so "$RUNNER_TEMP/cross/$platform/$arch/"
+                fi
               done
             done
           done
 
-      - name: Compile Linux and macOS extensions via PowerShell
+      - name: Build Linux and macOS extensions with PowerShell (NTS and ZTS)
         if: runner.os == 'Windows'
         shell: powershell
         working-directory: examples/my_php_extension
@@ -72,44 +79,46 @@ jobs:
             foreach ($platform in 'linux-gnu', 'linux-musl', 'macos') {
               foreach ($zts in @($false, $true)) {
                 if (Test-Path -LiteralPath $module) { Remove-Item -LiteralPath $module }
-                & ..\..\scripts\build-unix.ps1 -PhpVersion $env:PHP_VERSION -Target "$arch-$platform" -Zts:$zts -ZigArgs @('-Doptimize=ReleaseFast')
+                & ..\..\scripts\build.ps1 -PhpVersion $env:PHP_VERSION -Target "$arch-$platform" -Zts:$zts -ZigArgs @('-Doptimize=ReleaseFast')
                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                 if ((Get-Item -LiteralPath $module -ErrorAction Stop).Length -eq 0) { throw 'Empty extension module' }
+                if (!$zts -and $platform -in 'linux-gnu', 'macos') {
+                  $out = New-Item -Force -ItemType Directory "$env:RUNNER_TEMP/cross/$platform/$arch"
+                  Copy-Item $module $out.FullName
+                }
               }
             }
           }
 
-      - name: Select xwin toolset
-        if: runner.os == 'Linux'
-        id: xwin
-        shell: bash
-        run: |
-          case "$PHP_VERSION" in
-            8.2.*|8.3.*) toolset=vs16 ;;
-            8.4.*|8.5.*) toolset=vs17 ;;
-            8.6.*) toolset=vs18 ;;
-            *) echo "Unsupported PHP version: $PHP_VERSION" >&2; exit 1 ;;
-          esac
-          echo "toolset=$toolset" >> "$GITHUB_OUTPUT"
-
-      - name: Cache xwin downloads
-        if: runner.os == 'Linux'
+      - name: Cache xwin SDK downloads
         uses: actions/cache@v4
         with:
-          path: ~/.cache/xwin/${{ env.XWIN_VERSION }}/${{ steps.xwin.outputs.toolset }}/x86_64
-          key: xwin-${{ env.XWIN_VERSION }}-${{ steps.xwin.outputs.toolset }}-windows-x86_64
+          path: ${{ env.PHPZ_CACHE_DIR }}/downloads/xwin
+          key: phpz-xwin-${{ runner.os }}-${{ hashFiles('scripts/build.sh', 'scripts/build.ps1') }}-${{ env.PHP_VERSION }}-windows-x86_64
 
-      - name: Compile phpz and examples for Windows
+      - name: Build Windows x64 tests and examples (NTS and ZTS)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           for mode in nts zts; do
-            rm -f examples/my_php_extension/modules/php_my_php_extension.dll
-            sh scripts/test-windows.sh --php-version "$PHP_VERSION" --xwin-version "$XWIN_VERSION" "--$mode"
-            test -s examples/my_php_extension/modules/php_my_php_extension.dll
+            args=(--target x86_64-windows-msvc --php-version "$PHP_VERSION" "--$mode")
+            scripts/build.sh "${args[@]}" -- test
+            for example in skeleton my_php_extension; do
+              (
+                cd "examples/$example"
+                dll="modules/php_${example}.dll"
+                rm -f "$dll"
+                ../../scripts/build.sh "${args[@]}"
+                test -s "$dll"
+              )
+            done
+            if [[ "$mode" == nts ]]; then
+              mkdir -p "$RUNNER_TEMP/cross/windows-msvc/x86_64"
+              cp examples/my_php_extension/modules/php_my_php_extension.dll "$RUNNER_TEMP/cross/windows-msvc/x86_64/"
+            fi
           done
 
-      - name: Compile Windows extension via PowerShell
+      - name: Build Windows x64 extension with PowerShell (NTS and ZTS)
         if: runner.os == 'Windows'
         shell: powershell
         working-directory: examples/my_php_extension
@@ -117,7 +126,112 @@ jobs:
           $dll = 'modules/php_my_php_extension.dll'
           foreach ($zts in @($false, $true)) {
             if (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll }
-            & ..\..\scripts\build-windows.ps1 -PhpVersion $env:PHP_VERSION -Zts:$zts -ZigArgs @('-Doptimize=ReleaseFast')
+            & ..\..\scripts\build.ps1 -Target x86_64-windows-msvc -PhpVersion $env:PHP_VERSION -Zts:$zts -ZigArgs @('-Doptimize=ReleaseFast')
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if ((Get-Item -LiteralPath $dll -ErrorAction Stop).Length -eq 0) { throw 'Empty extension DLL' }
+            if (!$zts) {
+              $out = New-Item -Force -ItemType Directory "$env:RUNNER_TEMP/cross/windows-msvc/x86_64"
+              Copy-Item $dll $out.FullName
+            }
           }
+
+      - name: Build Windows x64 DLL on macOS (Debug and ReleaseFast)
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: examples/my_php_extension
+        run: |
+          dll=modules/php_my_php_extension.dll
+          for optimize in Debug ReleaseFast; do
+            rm -f "$dll"
+            ../../scripts/build.sh --target x86_64-windows-msvc --php-version "$PHP_VERSION" -- -Doptimize="$optimize"
+            file "$dll" | grep -E 'PE32[+] .*x86-64'
+          done
+          mkdir -p "$RUNNER_TEMP/cross/windows-msvc/x86_64"
+          cp modules/php_my_php_extension.dll "$RUNNER_TEMP/cross/windows-msvc/x86_64/"
+
+      - name: Upload extensions built on ${{ runner.os }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-from-${{ runner.os }}-nts
+          path: ${{ runner.temp }}/cross/
+          if-no-files-found: error
+
+  runtime:
+    name: Run cross-compiled PHPTs on ${{ matrix.runner }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Identify runner image for PHP cache
+        id: image
+        shell: bash
+        run: echo "os=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache PHP CLI and CGI
+        id: php-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/php-runtime
+          key: phpz-runtime-v1-${{ steps.image.outputs.os }}-${{ runner.arch }}-${{ env.PHP_VERSION }}-nts
+
+      - name: Build PHP CLI and CGI on Unix
+        if: runner.os != 'Windows' && steps.php-cache.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fLsS --retry 3 "https://www.php.net/distributions/php-$PHP_VERSION.tar.xz" -o php.tar.xz
+          tar -xf php.tar.xz
+          cd "php-$PHP_VERSION"
+          ./configure --disable-all --enable-cli --enable-cgi --disable-phpdbg --without-pear
+          make -j"$(getconf _NPROCESSORS_ONLN)" sapi/cli/php sapi/cgi/php-cgi
+          mkdir -p "$RUNNER_TEMP/php-runtime"
+          cp sapi/cli/php sapi/cgi/php-cgi "$RUNNER_TEMP/php-runtime/"
+
+      - name: Download Windows x64 NTS PHP
+        if: runner.os == 'Windows' && steps.php-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $vs = switch -Regex ($env:PHP_VERSION) { '^8\.[23]\.' {16} '^8\.[45]\.' {17} '^8\.6\.' {18} }
+          $name = "php-$env:PHP_VERSION-nts-Win32-vs$vs-x64.zip"
+          $base = 'https://downloads.php.net/~windows/releases'
+          $zip = "$env:RUNNER_TEMP/php.zip"
+          try { Invoke-WebRequest "$base/$name" -OutFile $zip } catch {
+            if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
+            Invoke-WebRequest "$base/archives/$name" -OutFile $zip
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/php-runtime"
+
+      - name: Download cross-compiled extensions
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cross-from-*-nts
+          path: cross
+
+      - name: Run example PHPTs for all three build hosts
+        shell: pwsh
+        working-directory: examples/my_php_extension
+        run: |
+          $arch = switch ($env:RUNNER_ARCH) { X64 { 'x86_64' } ARM64 { 'aarch64' } default { throw "Unsupported runner architecture: $_" } }
+          $platform = switch ($env:RUNNER_OS) { Linux { 'linux-gnu' } macOS { 'macos' } Windows { 'windows-msvc' } }
+          $name = if ($IsWindows) { 'php_my_php_extension.dll' } else { 'my_php_extension.so' }
+          $php = if ($IsWindows) { "$env:RUNNER_TEMP/php-runtime/php.exe" } else { "$env:RUNNER_TEMP/php-runtime/php" }
+          $null = New-Item -ItemType Directory -Path modules -Force
+          $failed = @()
+          foreach ($producer in 'Linux', 'Windows', 'macOS') {
+            Write-Host "::group::PHPT for extension built on $producer"
+            Copy-Item -LiteralPath "$env:GITHUB_WORKSPACE/cross/cross-from-$producer-nts/$platform/$arch/$name" -Destination "modules/$name" -Force
+            $module = (Resolve-Path -LiteralPath "modules/$name").Path
+            & $php -n -d "extension=$module" -r "exit((int)(PHP_ZTS || PHP_DEBUG || !extension_loaded('my_php_extension')));"
+            if ($LASTEXITCODE -eq 0) {
+              & $php -n ../../tools/php/run-tests.php -P -n -q --show-diff -d "extension=$module" tests
+            }
+            if ($LASTEXITCODE -ne 0) { $failed += $producer }
+            Write-Host '::endgroup::'
+          }
+          if ($failed.Count) { throw "PHPT failed for extensions built on $($failed -join ', ')" }

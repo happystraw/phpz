@@ -6,48 +6,52 @@
 .custom = { "section": "Build and test" },
 ---
 
-Run the commands from the extension project directory. Choose the exact PHP version and thread-safety mode used by the target runtime. NTS is the default.
+Run from the extension project directory. The default PHP is 8.6.0 NTS. Select a PHP version and thread-safety mode matching the target runtime.
 
 # [Linux and macOS targets]($heading.id('unix-targets'))
 
 Linux and macOS hosts use Bash. Windows hosts use PowerShell. Choose an SDK from the [published PHP SDK releases](https://github.com/happystraw/php-extension-sdk/releases). Combine `x86_64` or `aarch64` with `linux-gnu` (glibc), `linux-musl` or `macos`. In Bash, add `--zts` for ZTS and pass extra Zig options after `--`.
 
 ```sh
-/path/to/phpz/scripts/build-unix.sh --php-version 8.6.0 --target aarch64-linux-gnu --zts -- -Doptimize=ReleaseFast
-/path/to/phpz/scripts/build-unix.sh --php-version 8.6.0 --target x86_64-linux-musl
-/path/to/phpz/scripts/build-unix.sh --php-version 8.6.0 --target aarch64-macos
+/path/to/phpz/scripts/build.sh --php-version 8.6.0 --target aarch64-linux-gnu --zts -- -Doptimize=ReleaseFast
+/path/to/phpz/scripts/build.sh --php-version 8.6.0 --target x86_64-linux-musl
+/path/to/phpz/scripts/build.sh --php-version 8.6.0 --target aarch64-macos
 ```
 
-Verified SDKs are cached under `$XDG_CACHE_HOME/phpz/sdk` (default `~/.cache/phpz/sdk`). Builds for the same PHP version, target, and thread-safety mode reuse the cached headers.
+Use `--php-sdk-dir PATH` or `-PhpSdkDir PATH` for an extracted SDK containing `include/main/php.h`. Otherwise the scripts check the cache before downloading. A version-qualified target such as `aarch64-macos.15.0` must match the SDK target.
 
-From Windows PowerShell, use the same SDKs and targets. The default cache is `%LOCALAPPDATA%/phpz/sdk`. Add `-Zts` for a thread-safe PHP build.
+Set `PHPZ_CACHE_DIR` to the full cache directory. Otherwise the scripts use `$XDG_CACHE_HOME/phpz` if set, then `~/.cache/phpz`. PHP headers are cached by version, platform and thread-safety mode under `sdk/php/`.
+
+From Windows PowerShell, use the same target and SDK options. Add `-Zts` for a thread-safe PHP build.
 
 ```powershell
-C:\path\to\phpz\scripts\build-unix.ps1 -PhpVersion 8.6.0 -Target aarch64-linux-gnu -ZigArgs @('-Doptimize=ReleaseFast')
+C:\path\to\phpz\scripts\build.ps1 -PhpVersion 8.6.0 -Target aarch64-linux-gnu -ZigArgs @('-Doptimize=ReleaseFast')
 ```
 
-Run `Get-Help C:\path\to\phpz\scripts\build-unix.ps1 -Full` to see all parameters and examples.
+Run `Get-Help C:\path\to\phpz\scripts\build.ps1 -Full` to see all parameters and examples.
 
 # [Windows x64 MSVC target]($heading.id('windows-target'))
 
 Both scripts target release builds of PHP. For a debug PHP runtime, use the matching debug development pack and follow [Building with MSVC on Windows]($link.page('development/windows').ref('windows-msvc')) with `-Dwindows-debug=true`.
 
-## [From Linux]($heading.id('from-linux'))
+## [From Linux or macOS]($heading.id('from-linux'))
 
 ```sh
-/path/to/phpz/scripts/build-windows.sh --php-version 8.6.0 --nts
+/path/to/phpz/scripts/build.sh --target x86_64-windows-msvc --php-version 8.6.0 --nts
 ```
 
-The script defaults to PHP `8.6.0`. It accepts `major.minor.patch` releases from 8.2 through 8.6 and optional `alpha`, `beta` or `RC` suffixes. Prerelease SDKs come from PHP's Windows QA downloads. Projects reuse the Windows SDK and PHP development pack under `${XDG_CACHE_HOME:-$HOME/.cache}/phpz/windows/linux`. Install `zig`, `curl`, `tar`, `unzip` and `flock`. Preparing the SDK with xwin includes accepting Microsoft's license.
+Windows targets support PHP 8.2–8.6, including numbered alpha, beta and RC releases. To use a prepared Windows SDK and CRT, pass `--windows-sdk-dir PATH` (PowerShell: `-WindowsSdkDir PATH`) pointing to an xwin splat containing `crt/` and `sdk/`. Specify both SDK paths for offline SDK preparation.
+
+On a cache miss the script downloads xwin for the host, verifies its SHA-256 and uses it to prepare the MSVC toolchain. Linux and Windows use upstream release archives. macOS uses the pinned Intel or Apple Silicon archive from [cargo-quickinstall](https://github.com/cargo-bins/cargo-quickinstall/releases/tag/xwin-0.10.0). Running xwin accepts the Microsoft SDK license.
 
 ## [From Windows PowerShell]($heading.id('from-windows-powershell'))
 
-From the extension directory on Windows x64, this script downloads the official PHP development pack and uses xwin to prepare the MSVC headers and libraries. Running it accepts Microsoft's SDK license through xwin. Projects reuse the SDKs under `%LOCALAPPDATA%/phpz/windows/win32` (or `$env:XDG_CACHE_HOME/phpz/windows/win32` when set). NTS is the default. Add `-Zts` for thread-safe PHP.
+Run from the extension directory on Windows x64. Add `-Zts` for thread-safe PHP.
 
 ```powershell
-C:\path\to\phpz\scripts\build-windows.ps1 -PhpVersion 8.6.0 -ZigArgs @('-Doptimize=ReleaseFast')
+C:\path\to\phpz\scripts\build.ps1 -Target x86_64-windows-msvc -PhpVersion 8.6.0 -ZigArgs @('-Doptimize=ReleaseFast')
 ```
 
-Run `Get-Help C:\path\to\phpz\scripts\build-windows.ps1 -Full` to see all parameters and examples.
+Run `Get-Help C:\path\to\phpz\scripts\build.ps1 -Full` to see all parameters and examples.
 
 Load the DLL on the target runtime as described in [Building for Windows]($link.page('development/windows')). Run the [PHPT tests]($link.page('development/testing')) there to verify its behavior.
