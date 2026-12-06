@@ -28,6 +28,30 @@ pub fn answer(ctx: phpz.Ctx) !void {
 
 普通 PHP 异常会保留为引擎的待处理状态，并以 `PhpException` 返回；`exit` / `die` 或延迟 OOM 可返回 `UnwindExit`，信号同样保留。扩展处理器可直接 `try` 传播；独立宿主需在结束请求前处理或报告普通异常。异常报告可能调用 PHP 用户代码，需单独的 bailout 边界。
 
+# [在扩展中内嵌 PHP 文件]($heading.id('embedded-php'))
+
+```=html
+<span class="release-badge">下一版本</span>
+```
+
+用 Zig 的 `@embedFile` 把 PHP 文件打包进扩展。在已有的请求启动钩子里调用 `phpz.tryExecuteEmbeddedScript`，业务脚本就能直接使用文件里声明的函数和类。
+
+```zig
+fn requestStartup() !void {
+    try phpz.tryExecuteEmbeddedScript(@embedFile("bootstrap.php"), "my_ext/bootstrap.php");
+}
+
+comptime {
+    phpz.module(.{ .name = "my_ext", .request_startup_fn = requestStartup });
+}
+```
+
+将 `bootstrap.php` 放在 Zig 源文件旁，以 `<?php` 开头，支持 UTF-8 BOM。去掉 `<?php` 后，如果剩余正文为空或只有空白，Zig 会在编译时报错。第二个参数在编译期指定文件名，供 PHP 错误信息、反射和 `__FILE__` 使用。编译时只打包指定文件，脚本里的其他 include 仍由 PHP 在运行时解析。
+
+每次调用都会编译并执行该文件，丢弃脚本返回值。RINIT 在 Zend 初始化执行栈后运行，每个 PHP 请求执行一次。MINIT 用于注册持久的原生资源。
+
+`executeEmbeddedScript(file, filename)` 和 `tryExecuteEmbeddedScript(file, filename)` 都保留待处理的 PHP 异常。使用 `executeEmbeddedScript` 时，bailout 直接跳到外层 Zend 边界，跳过中间的清理步骤。`tryExecuteEmbeddedScript` 在同一段执行流程外捕获一次 bailout，返回 `error.ZendBailout`。流程内部被跳过的清理步骤不会补跑。
+
 # [执行脚本文件]($heading.id('execute-script'))
 
 `phpz.executeScript(file)` 使用 PHP 脚本执行器；`phpz.tryExecuteScript(file)` 再加一层 bailout 捕获。执行器会报告脚本异常，内部捕获的失败映射为 `ScriptExecutionFailed`，逃逸的 bailout 映射为 `ZendBailout`。

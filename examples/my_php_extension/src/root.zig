@@ -175,7 +175,12 @@ comptime {
         .resources = &resources.types,
         .globals = metrics.Globals,
         .observer = metrics.observer,
-        .request_startup_fn = metrics.requestStartup,
+        .request_startup_fn = requestStartup,
         .info_fn = info,
     });
+}
+
+fn requestStartup() !void {
+    try phpz.tryExecuteEmbeddedScript(@embedFile("bootstrap.php"), "my_php_extension/bootstrap.php");
+    try metrics.requestStartup();
 }

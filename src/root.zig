@@ -92,6 +92,52 @@ pub fn tryEval(code: []const u8, retval: ?*Zval, name: [:0]const u8) (error{Code
     return zend.bailout.run(eval, .{ code, retval, name });
 }
 
+/// Execute an @embedFile PHP script in the active request and discard its return
+/// value. filename is used in diagnostics and __FILE__. Bailouts propagate.
+/// Available in the next release.
+pub fn executeEmbeddedScript(comptime file: []const u8, comptime filename: [:0]const u8) (error{CompilationFailed} || exception.Error)!void {
+    const body = comptime blk: {
+        const bytes = if (std.mem.startsWith(u8, file, "\xef\xbb\xbf")) file[3..] else file;
+        const tag = "<?php";
+        if (!std.ascii.startsWithIgnoreCase(bytes, tag) or
+            (bytes.len > tag.len and !std.ascii.isWhitespace(bytes[tag.len])))
+            @compileError("Embedded PHP expects a file beginning with <?php");
+        const code = bytes[tag.len..];
+        if (std.mem.trim(u8, code, &std.ascii.whitespace).len == 0)
+            @compileError("Embedded PHP script is empty after <?php");
+        break :blk code;
+    };
+
+    const source = zend.String.init(body, false);
+    const compile = globals.global(
+        .value,
+        ?*const fn (source_string: *c.zend_string, filename: [*:0]const u8, position: c.zend_compile_position) callconv(@import("abi.zig").fn_cc) ?*c.zend_op_array,
+        "zend_compile_string",
+    ).?;
+    const compiled = compile(source.ptr(), filename.ptr, c.ZEND_COMPILE_POSITION_AFTER_OPEN_TAG);
+    source.release();
+    const op_array = compiled orelse {
+        try exception.check();
+        return error.CompilationFailed;
+    };
+
+    c.zend_execute(op_array, null);
+    c.zend_destroy_static_vars(op_array);
+    c.destroy_op_array(op_array);
+    heap.efree(op_array);
+    try exception.check();
+}
+
+/// Like executeEmbeddedScript, but converts an escaping bailout to error.ZendBailout.
+/// Available in the next release.
+pub fn tryExecuteEmbeddedScript(comptime file: []const u8, comptime filename: [:0]const u8) (error{CompilationFailed} || exception.Error || zend.bailout.Error)!void {
+    return zend.bailout.run(struct {
+        fn execute() !void {
+            return @call(.always_inline, executeEmbeddedScript, .{ file, filename });
+        }
+    }.execute, .{});
+}
+
 test {
     _ = @import("ctx.zig");
     _ = @import("class.zig");

@@ -438,6 +438,17 @@ h1 {
 .prose {
   overflow-wrap: anywhere;
 }
+.release-badge {
+  display: inline-block;
+  padding: 0.1em 0.55em;
+  border: 1px solid currentColor;
+  border-radius: 1em;
+  color: var(--link);
+  background: var(--selected);
+  font-size: 0.8em;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .prose h2 {
   margin: 44px 0 16px;
   padding-top: 24px;

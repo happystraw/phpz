@@ -28,6 +28,30 @@ pub fn answer(ctx: phpz.Ctx) !void {
 
 Ordinary PHP exceptions remain pending and return `PhpException`. An internal exit from `exit`, `die` or deferred OOM can return `UnwindExit` and also stays pending. A handler can propagate these with `try`. Standalone hosts must handle or report ordinary exceptions before ending the request. Reporting may call user code and needs its own bailout boundary.
 
+# [Embed a PHP file in an extension]($heading.id('embedded-php'))
+
+```=html
+<span class="release-badge">Next release</span>
+```
+
+Use Zig's `@embedFile` to package a PHP file in the extension binary. Call `phpz.tryExecuteEmbeddedScript` from the existing request startup hook to make the file's functions and classes available before the application script runs.
+
+```zig
+fn requestStartup() !void {
+    try phpz.tryExecuteEmbeddedScript(@embedFile("bootstrap.php"), "my_ext/bootstrap.php");
+}
+
+comptime {
+    phpz.module(.{ .name = "my_ext", .request_startup_fn = requestStartup });
+}
+```
+
+Place `bootstrap.php` beside the Zig source. Start it with `<?php` (a UTF-8 BOM is accepted). After removing the opening tag, phpz rejects an empty or whitespace-only body at compile time. The second argument is a compile-time filename for PHP diagnostics, reflection and `__FILE__`. Only the named file is packaged. PHP resolves any further includes at runtime.
+
+Each call compiles and executes the file and discards its return value. RINIT runs once per PHP request, after Zend initializes its execution stack. MINIT is for registering persistent native resources.
+
+Both `executeEmbeddedScript(file, filename)` and `tryExecuteEmbeddedScript(file, filename)` leave PHP exceptions pending. With `executeEmbeddedScript`, a bailout jumps directly to the enclosing Zend boundary and skips intervening cleanup. `tryExecuteEmbeddedScript` wraps the same sequence in one outer bailout boundary and returns `error.ZendBailout`. Cleanup skipped inside that boundary stays skipped.
+
 # [Execute script]($heading.id('execute-script'))
 
 `phpz.executeScript(file)` invokes the PHP script executor. `phpz.tryExecuteScript(file)` adds a bailout boundary. The executor reports script exceptions. Failures caught internally map to `ScriptExecutionFailed`. Escaping bailouts caught by the wrapper map to `ZendBailout`.
