@@ -111,7 +111,7 @@ pub fn executeEmbeddedScript(comptime file: []const u8, comptime filename: [:0]c
     const source = zend.String.init(body, false);
     const compile = globals.global(
         .value,
-        ?*const fn (source_string: *c.zend_string, filename: [*:0]const u8, position: c.zend_compile_position) callconv(@import("abi.zig").fn_cc) ?*c.zend_op_array,
+        ?*const fn (source_string: ?*c.zend_string, filename: [*:0]const u8, position: c.zend_compile_position) callconv(.c) ?*c.zend_op_array,
         "zend_compile_string",
     ).?;
     const compiled = compile(source.ptr(), filename.ptr, c.ZEND_COMPILE_POSITION_AFTER_OPEN_TAG);
