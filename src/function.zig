@@ -518,6 +518,14 @@ pub fn createHandler(comptime func_desc: [:0]const u8, comptime func: anytype) H
             try @call(.always_inline, setReturnValue, .{ ctx, value });
         }
 
+        fn reportError(err: anyerror) void {
+            @branchHint(.cold);
+            zend.bailout.propagate(err);
+            if (!exception.hasPending()) {
+                exception.throwError(null, "%s at " ++ func_desc, .{@errorName(err).ptr}) catch {};
+            }
+        }
+
         fn handle(execute_data: ?*c.zend_execute_data, return_value: ?*c.zval) callconv(abi.fn_cc) void {
             @as(
                 anyerror!void,
@@ -531,10 +539,7 @@ pub fn createHandler(comptime func_desc: [:0]const u8, comptime func: anytype) H
                     }});
                 } else @call(.always_inline, call, .{Context{ .call = .from(execute_data.?), .retval = .from(return_value.?) }}),
             ) catch |err| {
-                zend.bailout.propagate(err);
-                if (!exception.hasPending()) {
-                    exception.throwError(null, "%s at " ++ func_desc, .{@errorName(err).ptr}) catch {};
-                }
+                reportError(err);
                 // TODO: Revisit when php-src skips the PHP 8.6 Debug TMP_VAR assertion on exceptions.
                 unwrapReturnReference(execute_data.?, return_value.?);
             };

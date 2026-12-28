@@ -239,6 +239,7 @@ pub const Array = opaque {
 
     /// Like symtableFind(), with a borrowed Zend string key.
     pub fn symtableFindStr(self: *Array, key: *String) ?*c.zval {
+        if (key.cstr()[0] > '9') return self.findStr(key); // fast path
         return c.zend_symtable_find(self.ptr(), key.ptr());
     }
 
