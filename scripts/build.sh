@@ -200,8 +200,8 @@ if [[ "$base" == x86_64-windows-msvc ]]; then
             if [[ "$host" == Darwin ]]; then
                 url=https://github.com/cargo-bins/cargo-quickinstall/releases/download/xwin-$xwin_version/$name.tar.gz
                 case "$name" in
-                    xwin-0.10.0-aarch64-apple-darwin) hash=4ce5755b3986ae7540f63237f899716d080126a147585c54b2731955b34e2307 ;;
-                    xwin-0.10.0-x86_64-apple-darwin) hash=a663a1615c0817f0f1228e00c880ab60c7670b2eefefa025f5be37ee88453a7d ;;
+                    xwin-0.10.0-aarch64-apple-darwin) hash=4a90c798d02e8188bd0a74b3119a0ddb45179a1ce4b5b9270075c59d66da8bf7 ;;
+                    xwin-0.10.0-x86_64-apple-darwin) hash=00d64537566d318742054e03f59b43e3e4d7a927e0f301cda44f6a8a95e171a3 ;;
                     *) die "no pinned checksum for $name" ;;
                 esac
                 download "$url" "$tmp/tool.tar.gz" || die "cannot download $name"
