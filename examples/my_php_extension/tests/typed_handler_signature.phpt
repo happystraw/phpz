@@ -15,6 +15,21 @@ function checkTyped(mixed $actual, mixed $expected): void {
 $narrow = makeFnClosure('narrow');
 checkTyped($narrow(255), 255);
 checkTyped(makeFnClosure('with_context')(41), 42);
+
+// While Zend reports the lossy second argument, the first slot is already converted.
+$sum = makeFnClosure('sum');
+$text = implode('', ['4', '1']);
+$alias = &$text;
+$seen = null;
+set_error_handler(static function () use (&$seen): bool {
+    $seen = debug_backtrace(0, 2)[1]['args'];
+    return true;
+}, E_DEPRECATED);
+checkTyped($sum($alias, 1.5), 42);
+restore_error_handler();
+checkTyped($seen, [41, 1.5]);
+checkTyped($text, '41');
+
 foreach ([256, -1] as $invalid) {
     try { $narrow($invalid); throw new Exception('range accepted'); }
     catch (ValueError $error) {}

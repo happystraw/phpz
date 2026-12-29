@@ -548,7 +548,7 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
         .int => {
             var value: c.zend_long = undefined;
             if (!c.zend_parse_arg_long_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
-            Zval.raw.release(zv);
+            if (zv.u1.v.type_flags != 0) Zval.raw.release(zv);
             Zval.raw.set(zv, .int, value);
         },
         .float => {
@@ -559,7 +559,7 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
             } else {
                 if (!c.zend_parse_arg_double_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
             }
-            Zval.raw.release(zv);
+            if (zv.u1.v.type_flags != 0) Zval.raw.release(zv);
             Zval.raw.set(zv, .float, value);
         },
         .bool => {
@@ -571,7 +571,7 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
             } else {
                 if (!c.zend_parse_arg_bool_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
             }
-            Zval.raw.release(zv);
+            if (zv.u1.v.type_flags != 0) Zval.raw.release(zv);
             Zval.raw.set(zv, .bool, value);
         },
         // Converts the slot in place, like Z_PARAM_STR.
