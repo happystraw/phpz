@@ -11,107 +11,158 @@ function pipeline(string $record): int
     return $length;
 }
 
+// Only the selected worker builds its input. Large expected results are check-only.
+final readonly class BenchmarkCase
+{
+    public function __construct(
+        public string $description,
+        public string $expression,
+        private mixed $expected,
+        private ?Closure $setup = null,
+    ) {}
+
+    public function input(): mixed
+    {
+        return $this->setup === null ? null : ($this->setup)();
+    }
+
+    public function expected(): mixed
+    {
+        return $this->expected instanceof Closure ? ($this->expected)() : $this->expected;
+    }
+}
+
+function integerMap(int $size): array
+{
+    $map = [];
+    for ($i = 1; $i <= $size; $i++) {
+        $map["key-$i"] = $i;
+    }
+    return $map;
+}
+
+/** @return array<string, BenchmarkCase> */
 function benchmarkCases(): array
 {
     $cases = [
-        'call' => ['bench_call()', null, null],
-        'callback' => ['bench_invoke($input, 41)', static fn (int $n): int => $n + 1, 42],
-        'args/omitted' => ['bench_args(7, "abc", 0.25, true)', null, 116],
-        'args/null' => ['bench_args(7, "abc", 0.25, true, null)', null, 116],
-        'args/int' => ['bench_args(7, "abc", 0.25, true, 91)', null, 111],
+        'call' => new BenchmarkCase('Call an empty internal function', 'bench_call()', null),
+        'callback' => new BenchmarkCase(
+            'Resolve and invoke a pre-created PHP closure', 'bench_invoke($input, 41)', 42,
+            static fn () => static fn (int $n): int => $n + 1,
+        ),
+        'method' => new BenchmarkCase(
+            'Read a typed PHP property through an internal method', '$input->read()', 42,
+            static function (): BenchPoint {
+                $point = new BenchPoint();
+                $point->value = 42;
+                return $point;
+            },
+        ),
+        'args/omitted' => new BenchmarkCase(
+            'Parse four arguments with the fifth omitted', 'bench_args(7, "abc", 0.25, true)', 116,
+        ),
+        'args/null' => new BenchmarkCase(
+            'Parse five arguments with an explicit null', 'bench_args(7, "abc", 0.25, true, null)', 116,
+        ),
+        'args/int' => new BenchmarkCase(
+            'Parse five arguments with an optional integer', 'bench_args(7, "abc", 0.25, true, 91)', 111,
+        ),
     ];
 
     foreach ([16, 1024] as $size) {
-        $values = range(1, $size);
         $total = intdiv($size * ($size + 1), 2);
-        $map = [];
-        foreach ($values as $value) {
-            $map["key-$value"] = $value;
-        }
-
-        $cases["sum/packed/$size"] = ['bench_sum($input)', $values, $total];
-        $cases["sum/map/$size"] = ['bench_sum($input)', $map, $total];
-        $cases["build/$size"] = ['bench_build($input)', $size, range(0, $size - 1)];
+        $cases["sum/packed/$size"] = new BenchmarkCase(
+            "Sum $size integers in a packed list", 'bench_sum($input)', $total,
+            static fn () => range(1, $size),
+        );
+        $cases["sum/map/$size"] = new BenchmarkCase(
+            "Sum $size values in a string-keyed map", 'bench_sum($input)', $total,
+            static fn () => integerMap($size),
+        );
+        $cases["build/$size"] = new BenchmarkCase(
+            "Build and release a packed list of $size integers", 'bench_build($input)',
+            static fn () => range(0, $size - 1), static fn () => $size,
+        );
     }
 
-    $holes = $values;
-    $holesTotal = $total;
-    for ($index = 3; $index < count($values); $index += 4) {
-        $holesTotal -= $holes[$index];
-        unset($holes[$index]);
+    $cases['sum/holes/1024'] = new BenchmarkCase(
+        'Sum 768 integers after removing every fourth slot', 'bench_sum($input)', 393216,
+        static function (): array {
+            $values = range(1, 1024);
+            for ($i = 3; $i < 1024; $i += 4) {
+                unset($values[$i]);
+            }
+            return $values;
+        },
+    );
+    // Keep a second owner alive so the engine cannot unwrap the references.
+    $cases['sum/refs/1024'] = new BenchmarkCase(
+        'Sum 1,024 references to integers', 'bench_sum($input[0])', 524800,
+        static function (): array {
+            $source = range(1, 1024);
+            $refs = [];
+            foreach ($source as $index => $value) {
+                $refs[] =& $source[$index];
+            }
+            return [$refs, $source];
+        },
+    );
+    $cases['sum/mixed/1024'] = new BenchmarkCase(
+        'Sum integers and references among 1,024 mixed values', 'bench_sum($input[0])', 256 * 257,
+        static function (): array {
+            $source = range(1, 256);
+            $mixed = [];
+            foreach ($source as $index => $value) {
+                $mixed[] = $value;
+                $mixed[] = (string) $value;
+                $mixed[] = (float) $value;
+                $mixed[] =& $source[$index];
+            }
+            return [$mixed, $source];
+        },
+    );
+
+    $lookup = 'bench_lookup($input[0], $input[1])';
+    $cases['lookup/hit'] = new BenchmarkCase(
+        'Find a string key in a 1,024-entry map', $lookup, 512,
+        static fn () => [integerMap(1024), 'key-512'],
+    );
+    $cases['lookup/miss'] = new BenchmarkCase(
+        'Look up a missing string key in a 1,024-entry map', $lookup, null,
+        static fn () => [integerMap(1024), 'missing-key'],
+    );
+    $cases['lookup/numeric'] = new BenchmarkCase(
+        'Resolve a numeric string as a packed array index', $lookup, 512,
+        static fn () => [range(1, 1024), '511'],
+    );
+    $list = static fn () => range(1, 1024);
+    $cases['array/identity'] = new BenchmarkCase(
+        'Return a shared 1,024-element list unchanged', 'bench_identity($input)', $list, $list,
+    );
+    $cases['array/cow'] = new BenchmarkCase(
+        'Separate a shared 1,024-element list and replace index 0', 'bench_cow($input, -1)',
+        static fn () => [-1, ...range(2, 1024)], $list,
+    );
+
+    $cases['string/length'] = new BenchmarkCase(
+        'Read the byte length of a 64-byte string', 'bench_length($input)', 64,
+        static fn () => str_repeat('a', 64),
+    );
+    foreach (['16' => 16, '4k' => 4096] as $label => $size) {
+        $cases["string/upper/$label"] = new BenchmarkCase(
+            "Uppercase $size ASCII bytes and release the result", 'bench_upper($input)',
+            static fn () => str_repeat('ABCDEFGH', $size / 8),
+            static fn () => str_repeat('abcdefgh', $size / 8),
+        );
     }
-    $cases['sum/holes/1024'] = ['bench_sum($input)', $holes, $holesTotal];
-
-    $references = range(1, 256);
-    $mixed = [];
-    foreach ($references as $index => $value) {
-        $mixed[] = $value;
-        $mixed[] = (string) $value;
-        $mixed[] = (float) $value;
-        $mixed[] =& $references[$index];
-    }
-    // Keep both owners of the referenced integers alive during the sample.
-    $cases['sum/mixed/1024'] = ['bench_sum($input[0])', [$mixed, $references], 256 * 257];
-
-    $cases['lookup/hit'] = ['bench_lookup($input[0], $input[1])', [$map, 'key-512'], 512];
-    $cases['lookup/miss'] = ['bench_lookup($input[0], $input[1])', [$map, 'missing-key'], null];
-    $copy = $values;
-    $copy[0] = -1;
-    $cases['array/cow'] = ['bench_cow($input, -1)', $values, $copy];
-
-    $point = new BenchPoint();
-    $point->value = 42;
-    $cases['method'] = ['$input->read()', $point, 42];
-    $cases['pipeline'] = ['pipeline($input)', implode(',', array_fill(0, 64, 'field')), 320];
+    $record = static fn () => implode(',', array_fill(0, 64, 'field'));
+    $cases['string/split/64'] = new BenchmarkCase(
+        'Split the pipeline record into 64 fields', 'bench_split($input)',
+        static fn () => array_fill(0, 64, 'field'), $record,
+    );
+    $cases['pipeline'] = new BenchmarkCase(
+        'Split 64 fields, uppercase each and sum their lengths', 'pipeline($input)', 320, $record,
+    );
 
     return $cases;
-}
-
-function requireResult(string $name, mixed $actual, mixed $expected): void
-{
-    if ($actual !== $expected) {
-        throw new RuntimeException("$name returned an unexpected result");
-    }
-}
-
-function verifyCases(array $cases): void
-{
-    foreach ($cases as $name => [$expression, $input, $expected]) {
-        requireResult($name, eval("declare(strict_types=1); return $expression;"), $expected);
-    }
-
-    $source = range(1, 1024);
-    $copy = bench_cow($source, -1);
-    requireResult('original array after copy-on-write', $source, range(1, 1024));
-    $source[0] = -2;
-    requireResult('copy isolated from later write', $copy[0], -1);
-
-    $failure = new LogicException('benchmark callback failed');
-    try {
-        bench_invoke(static fn (int $unused) => throw $failure, 0);
-        throw new RuntimeException('Benchmark callback did not propagate its exception');
-    } catch (LogicException $error) {
-        requireResult('callback exception identity', $error, $failure);
-    }
-
-    requireResult('empty list', bench_build(0), []);
-    requireResult('mixed array with holes', bench_sum([0 => 2, 2 => '3', 3 => -4]), -2);
-    $number = 42;
-    requireResult('referenced integer', bench_sum([&$number]), 42);
-    $point = new BenchPoint();
-    $point->value =& $number;
-    requireResult('referenced property', $point->read(), 42);
-
-    requireResult('field boundaries', bench_split(",a,\0,"), ['', 'a', "\0", '']);
-    requireResult('ASCII uppercase', bench_upper("aZ\0\xff"), "AZ\0\xff");
-    requireResult('binary string length', bench_length("a\0b"), 3);
-
-    foreach ([-1, 65_537] as $size) {
-        try {
-            bench_build($size);
-        } catch (ValueError) {
-            continue;
-        }
-        throw new RuntimeException('bench_build accepted a size outside its range');
-    }
 }

@@ -13,6 +13,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         setupSearch();
         setupCommandCopy();
+        setupHomeExample();
         setupChapterDrawer();
         const headerMenus = [...document.querySelectorAll('.header-tools details')];
         document.addEventListener('click', event => {
@@ -75,6 +76,68 @@
             if (event.target === drawer && event.clientX >= drawer.getBoundingClientRect().right) drawer.close();
         });
         narrow.addEventListener('change', () => { if (drawer.open) drawer.close(); });
+    }
+
+    function setupHomeExample() {
+        const example = document.querySelector('.home-example');
+        if (!example) return;
+        const control = example.querySelector('.example-control');
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+        let lastStep;
+
+        function updateControl() {
+            const label = lastStep ? control.dataset.skip : control.dataset.replay;
+            control.classList.toggle('is-playing', !!lastStep);
+            control.title = label;
+            control.setAttribute('aria-label', label);
+            control.hidden = reduced.matches;
+        }
+
+        function skip() {
+            for (const animation of example.getAnimations({ subtree: true })) animation.cancel();
+            lastStep = null;
+            updateControl();
+        }
+
+        function play() {
+            if (reduced.matches || lastStep) return;
+            const highlight = { backgroundColor: 'var(--selected)', boxShadow: 'inset 3px 0 var(--accent)' };
+            const caret = '2px 0 var(--accent)';
+            let delay = 0;
+            for (const step of example.children) {
+                const start = delay;
+                for (const line of step.querySelectorAll('.example-line')) {
+                    const length = line.textContent.length;
+                    const duration = length * (line.tagName === 'SAMP' ? 45 : 30);
+                    line.animate({ width: ['0ch', `${length}ch`] }, {
+                        delay, duration, easing: `steps(${length})`, fill: 'backwards',
+                    });
+                    line.animate({ boxShadow: [caret, caret] }, { delay, duration });
+                    delay += duration + 70;
+                }
+                lastStep = step.animate([{}, highlight, highlight, {}], { delay: start, duration: delay - start + 150 });
+                delay += 120;
+            }
+            lastStep.onfinish = () => {
+                lastStep = null;
+                updateControl();
+            };
+            updateControl();
+        }
+
+        const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return;
+            observer.disconnect();
+            play();
+        });
+        observer.observe(example);
+        updateControl();
+        control.addEventListener('click', () => {
+            observer.disconnect();
+            if (lastStep) skip();
+            else play();
+        });
+        reduced.addEventListener('change', skip);
     }
 
     function setupCommandCopy() {

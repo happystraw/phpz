@@ -4,10 +4,10 @@
 declare(strict_types=1);
 
 require __DIR__ . '/suite.php';
+require __DIR__ . '/statistics.php';
+require __DIR__ . '/report.php';
 
-const IMPLEMENTATIONS = ['c' => 'C', 'phpx' => 'PHPX', 'zig' => 'PHPZ'];
-const ORDERS = ['c phpx zig', 'c zig phpx', 'phpx c zig', 'phpx zig c', 'zig c phpx', 'zig phpx c'];
-const TABLE_ROW = "%-16s %s   %s   %s   %21s   %21s   %21s\n";
+const MEMORY_WARMUP = 100;
 
 function worker(array $args): void
 {
@@ -18,17 +18,38 @@ function worker(array $args): void
     }
     $cases = benchmarkCases();
     if ($case === '--check') {
-        verifyCases($cases);
+        foreach ($cases as $name => $definition) {
+            $input = $definition->input();
+            $actual = eval("declare(strict_types=1); return $definition->expression;");
+            if ($actual !== $definition->expected()) {
+                throw new RuntimeException("$name returned an unexpected result");
+            }
+        }
         echo json_encode(array_keys($cases), JSON_THROW_ON_ERROR);
         return;
     }
 
-    [$expression, $input] = $cases[$case];
-    $iterations = (int) $count;
+    $expression = $cases[$case]->expression;
+    $input = $cases[$case]->input();
     // Expressions are fixed in suite.php. Each iteration uses a direct call.
     $loop = eval('declare(strict_types=1); return static function (int $iterations, mixed $input): void {
         for ($i = 0; $i < $iterations; $i++) { ' . $expression . '; }
     };');
+    if ($count === 'memory') {
+        $loop(MEMORY_WARMUP, $input);
+        memory_reset_peak_usage();
+        $before = memory_get_usage(false);
+        $loop(1, $input);
+        $peak = $before > 0 ? memory_get_peak_usage(false) - $before : null;
+        // ru_maxrss can include the driver's RSS at fork. VmHWM starts at exec.
+        $status = @file_get_contents('/proc/self/status');
+        $rss = $status !== false && preg_match('/^VmHWM:\s+(\d+)\s+kB$/m', $status, $matches)
+            ? (int) $matches[1] : null;
+        echo json_encode(['zend_peak_delta_bytes' => $peak, 'peak_rss_kib' => $rss], JSON_THROW_ON_ERROR);
+        return;
+    }
+
+    $iterations = (int) $count;
     $loop(max(100, intdiv($iterations, 5)), $input);
 
     $start = hrtime(true);
@@ -36,7 +57,7 @@ function worker(array $args): void
     echo json_encode(['elapsed_ns' => hrtime(true) - $start], JSON_THROW_ON_ERROR);
 }
 
-function sample(string $directory, string $implementation, string $case, int $iterations): array
+function sample(string $directory, string $implementation, string $case, int|string $iterations): array
 {
     $command = [
         PHP_BINARY, '-n', '-d', 'opcache.enable_cli=0', '-d', 'opcache.jit=disable',
@@ -63,30 +84,15 @@ function sample(string $directory, string $implementation, string $case, int $it
     }
 }
 
-function median(array $values): float
+function measureMemory(string $directory, string $case, array $orders): array
 {
-    sort($values, SORT_NUMERIC);
-    $middle = intdiv(count($values), 2);
-    return count($values) % 2 ? $values[$middle] : ($values[$middle - 1] + $values[$middle]) / 2;
-}
-
-function pairedRatio(array $rounds, string $numerator, string $denominator): array
-{
-    $ratios = array_map(
-        static fn (array $round): float => $round['elapsed_ns'][$numerator] / $round['elapsed_ns'][$denominator],
-        $rounds,
-    );
-    $resamples = [];
-    $count = count($ratios);
-    for ($i = 0; $i < 5000; $i++) {
-        $resample = [];
-        for ($j = 0; $j < $count; $j++) {
-            $resample[] = $ratios[mt_rand(0, $count - 1)];
+    $samples = [];
+    foreach ($orders as $order) {
+        foreach ($order as $key) {
+            $samples[$key][] = sample($directory, $key, $case, 'memory');
         }
-        $resamples[] = median($resample);
     }
-    sort($resamples, SORT_NUMERIC);
-    return ['median' => median($ratios), 'ci95' => [$resamples[125], $resamples[4874]]];
+    return array_map('memoryStats', $samples);
 }
 
 function measure(string $directory, string $case, int $targetNs, array $orders): array
@@ -94,7 +100,7 @@ function measure(string $directory, string $case, int $targetNs, array $orders):
     $iterations = 1000;
     do {
         $fastest = PHP_INT_MAX;
-        foreach (array_keys(IMPLEMENTATIONS) as $implementation) {
+        foreach ($orders[0] as $implementation) {
             $elapsed = sample($directory, $implementation, $case, $iterations)['elapsed_ns'];
             $fastest = min($fastest, $elapsed);
         }
@@ -109,7 +115,6 @@ function measure(string $directory, string $case, int $targetNs, array $orders):
 
     $rounds = [];
     foreach ($orders as $order) {
-        $order = explode(' ', $order);
         $elapsed = [];
         foreach ($order as $implementation) {
             $elapsed[$implementation] = sample($directory, $implementation, $case, $iterations)['elapsed_ns'];
@@ -117,45 +122,7 @@ function measure(string $directory, string $case, int $targetNs, array $orders):
         $rounds[] = ['order' => $order, 'elapsed_ns' => $elapsed];
     }
 
-    $medians = [];
-    foreach (array_keys(IMPLEMENTATIONS) as $implementation) {
-        $medians[$implementation] = median(array_map(
-            static fn (array $round): float => $round['elapsed_ns'][$implementation] / $iterations,
-            $rounds,
-        ));
-    }
-    return [
-        'iterations' => $iterations,
-        'median_ns_per_op' => $medians,
-        'ratios' => [
-            'PHPX/C' => pairedRatio($rounds, 'phpx', 'c'),
-            'PHPZ/C' => pairedRatio($rounds, 'zig', 'c'),
-            'PHPZ/PHPX' => pairedRatio($rounds, 'zig', 'phpx'),
-        ],
-        'rounds' => $rounds,
-    ];
-}
-
-function timeColumn(string $value, string $marker = '  '): string
-{
-    return sprintf('%10s %s', $value, $marker);
-}
-
-function printResult(string $case, array $result): void
-{
-    $medians = $result['median_ns_per_op'];
-    $fastest = min($medians);
-    $markFastest = $fastest !== max($medians);
-    $times = array_map(static function (float $time) use ($fastest, $markFastest): string {
-        $marker = $markFastest && $time === $fastest ? '⚡' : '  ';
-        return timeColumn(sprintf('%.2f', $time), $marker);
-    }, $medians);
-    $ratios = array_map(
-        static fn (array $ratio): string => sprintf('%.2fx [%.2f, %.2f]', $ratio['median'], ...$ratio['ci95']),
-        $result['ratios'],
-    );
-    printf(TABLE_ROW, $case, $times['c'], $times['zig'], $times['phpx'],
-        $ratios['PHPZ/C'], $ratios['PHPX/C'], $ratios['PHPZ/PHPX']);
+    return ['iterations' => $iterations, 'rounds' => $rounds];
 }
 
 function integerOption(array $options, string $name, int $default, int $min, int $max): int
@@ -169,86 +136,241 @@ function integerOption(array $options, string $name, int $default, int $min, int
     return $value;
 }
 
-function run(): void
+function selectCases(array $cases, array $options): array
 {
-    $options = getopt('', ['rounds:', 'seed:', 'target-ms:', 'filter:', 'json:', 'check', 'help'], $rest);
-    if (isset($options['help'])) {
-        echo "Usage: ./run.sh [--rounds=36] [--target-ms=50] [--seed=1] [--filter=substring] [--json=FILE] [--check]\n";
-        return;
-    }
-    if ($rest !== count($_SERVER['argv']) || count($options) !== $rest - 1) {
-        throw new InvalidArgumentException('Use a supported option once, with --name=value for options that take a value');
-    }
-    $directory = getenv('BENCH_MODULES');
-    if ($directory === false) {
-        throw new RuntimeException('Start the benchmark with benchmark/run.sh');
-    }
-
-    $roundCount = integerOption($options, 'rounds', 36, 6, 600);
-    $targetMs = integerOption($options, 'target-ms', 50, 1, 1000);
-    $seed = integerOption($options, 'seed', 1, 0, 2147483647);
-    if ($roundCount % count(ORDERS) !== 0) {
-        throw new InvalidArgumentException('--rounds must be divisible by six');
-    }
-
-    foreach (IMPLEMENTATIONS as $implementation => $label) {
-        $cases = sample($directory, $implementation, '--check', 1);
-        fwrite(STDERR, "$label passed the shared checks\n");
-    }
-    if (isset($options['check'])) {
-        return;
-    }
-
     if (isset($options['filter'])) {
         $filter = $options['filter'];
         if (!is_string($filter)) {
             throw new InvalidArgumentException('--filter must be supplied once');
         }
-        $cases = array_values(array_filter($cases, static fn (string $case): bool => str_contains($case, $filter)));
+        $cases = array_filter($cases, static fn (string $case): bool => str_contains($case, $filter));
     }
     if ($cases === []) {
         throw new InvalidArgumentException('No cases matched --filter');
     }
-
-    mt_srand($seed);
     sort($cases, SORT_NATURAL);
-    $results = [];
-    $timeHeading = str_pad('Median time (ns/op)', 45, ' ', STR_PAD_BOTH);
-    $ratioHeading = str_pad('Paired time ratio (95% CI)', 69, ' ', STR_PAD_BOTH);
-    printf("%17s%s   %s\n", '', $timeHeading, rtrim($ratioHeading));
-    printf(TABLE_ROW, 'Benchmark', timeColumn('C'), timeColumn('PHPZ(ZIG)'), timeColumn('PHPX(C++)'),
-        'PHPZ / C', 'PHPX / C', 'PHPZ / PHPX');
-    foreach ($cases as $case) {
-        $orders = array_merge(...array_fill(0, intdiv($roundCount, count(ORDERS)), ORDERS));
-        shuffle($orders);
-        $results[$case] = measure($directory, $case, $targetMs * 1_000_000, $orders);
-        printResult($case, $results[$case]);
-    }
+    return $cases;
+}
 
-    $path = $options['json'] ?? __DIR__ . '/results/latest.json';
-    if (!is_string($path) || $path === '') {
+function run(): void
+{
+    $options = getopt('', [
+        'rounds:', 'seed:', 'target-ms:', 'filter:', 'json:', 'check', 'help', 'list',
+        'threshold:', 'details', 'report:', 'baseline:', 'regression-threshold:', 'compare:',
+    ], $rest);
+    if (isset($options['help'])) {
+        $default = DEFAULT_THRESHOLD;
+        echo <<<HELP
+Usage: benchmark/run.sh [--rounds=36] [--target-ms=50] [--seed=1] [--filter=substring] [--json=FILE] [--check]
+  --check                   Verify all expected results without timing
+  --list                    List cases and comparisons without building
+  --compare=c,phpz,phpx     Select two or three implementations (also applies to --list and --report)
+  --threshold=$default             Paired delta threshold in percent (0 to 100, decimals allowed)
+  --details                 Show timing and comparison tables per case
+  --report=FILE             Re-evaluate a saved report without building or timing
+  --baseline=FILE           Compare the primary ratio against a previous JSON report
+  --regression-threshold=N  Override --threshold for the baseline comparison only
+HELP;
+        echo PHP_EOL;
+        return;
+    }
+    if ($rest !== count($_SERVER['argv']) || count($options) !== $rest - 1) {
+        throw new InvalidArgumentException('Use a supported option once, with --name=value for options that take a value');
+    }
+    if (isset($options['list'])) {
+        if (!in_array('--list', $_SERVER['argv'], true)) {
+            throw new InvalidArgumentException('--list takes no value. Use --filter=substring to select cases');
+        }
+        if (array_diff(array_keys($options), ['list', 'filter', 'compare'])) {
+            throw new InvalidArgumentException('--list supports --filter and --compare');
+        }
+        $catalog = benchmarkCases();
+        printCatalog(selectCases(array_keys($catalog), $options), $catalog, selectedPairs(selectedImplementations($options)));
+        return;
+    }
+    if (isset($options['report'])) {
+        if (array_intersect(['rounds', 'target-ms', 'seed', 'check'], array_keys($options))) {
+            throw new InvalidArgumentException('--report cannot be combined with sampling options or --check');
+        }
+        $saved = loadReport($options['report']);
+    }
+    $keys = selectedImplementations($options, $saved['metadata']['implementations'] ?? null);
+    $pairs = selectedPairs($keys);
+    $primary = array_key_first($pairs);
+    [$numerator, $denominator] = $pairs[$primary];
+    $threshold = thresholdOption($options, 'threshold', DEFAULT_THRESHOLD);
+    $regressionThreshold = thresholdOption($options, 'regression-threshold', $threshold);
+    if (isset($options['regression-threshold']) && !isset($options['baseline'])) {
+        throw new InvalidArgumentException('--regression-threshold requires --baseline');
+    }
+    $path = $options['json'] ?? (isset($saved) ? null : __DIR__ . '/results/latest.json');
+    if ($path !== null && (!is_string($path) || $path === '')) {
         throw new InvalidArgumentException('--json must be supplied once with a file path');
     }
+    if (isset($options['baseline'])) {
+        $baseline = loadReport($options['baseline']);
+    }
+    foreach (['report', 'baseline'] as $source) {
+        if (isset($options[$source]) && $path !== null && is_file($path)) {
+            $input = stat($options[$source]);
+            $output = stat($path);
+            if ($input && $input['dev'] === $output['dev'] && $input['ino'] === $output['ino']) {
+                throw new InvalidArgumentException("Choose a different --json path to preserve --$source");
+            }
+        }
+    }
+    if (isset($saved)) {
+        $metadata = $saved['metadata'];
+        $cases = array_keys($saved['results']);
+    } else {
+        $roundCount = integerOption($options, 'rounds', 36, 6, 600);
+        $targetMs = integerOption($options, 'target-ms', 50, 1, 1000);
+        $seed = integerOption($options, 'seed', 1, 0, 2147483647);
+        $orders = executionOrders($keys);
+        if ($roundCount % count($orders) !== 0) {
+            throw new InvalidArgumentException('--rounds must be divisible by ' . count($orders));
+        }
+
+        $cases = array_keys(benchmarkCases());
+        if (getenv('BENCH_BUILD_PLAN') === '1') {
+            // Validate the same options before run.sh looks up tools or downloads PHPX.
+            selectCases($cases, $options);
+            echo implode(',', $keys);
+            return;
+        }
+        $directory = getenv('BENCH_MODULES');
+        if ($directory === false) {
+            throw new RuntimeException('Start the benchmark with benchmark/run.sh');
+        }
+        foreach ($keys as $implementation) {
+            if (sample($directory, $implementation, '--check', 1) !== $cases) {
+                throw new RuntimeException("Unexpected case list from $implementation");
+            }
+            fwrite(STDERR, IMPLEMENTATIONS[$implementation] . " passed all " . count($cases) . " result checks\n");
+        }
+        if (isset($options['check'])) {
+            return;
+        }
+
+        $metadata = buildMetadata($directory, $roundCount, $targetMs, $seed);
+    }
+
+    $cases = selectCases($cases, $options);
+    $metadata = selectMetadata($metadata, $keys);
+    $metadata['threshold_pct'] = $threshold;
+    $report = ['metadata' => $metadata];
+    if (isset($baseline)) {
+        $missing = checkBaseline($baseline, $cases, $metadata, $pairs[$primary]);
+        if ($missing) {
+            fwrite(STDERR, "No baseline for " . implode(', ', $missing) . ". Skipping these comparisons.\n");
+        }
+        $report['baseline'] = [
+            'pair' => $primary, 'missing_cases' => $missing,
+            'metadata' => selectMetadata($baseline['metadata'], $pairs[$primary]), 'threshold_pct' => $regressionThreshold,
+            'sha256' => hash_file('sha256', $options['baseline']),
+        ];
+    }
+
+    if (!isset($saved)) {
+        echo PHP_EOL;
+    }
+    $details = isset($options['details']);
+    printHeader($metadata, $primary, count($cases), $details);
+    foreach ($cases as $case) {
+        $caseSeed = caseSeed($metadata['seed'], $case);
+        if (isset($saved)) {
+            $samples = selectedSamples($saved, $case, $keys);
+        } else {
+            $schedule = timingOrders($orders, $roundCount, $caseSeed);
+            $samples = measure($directory, $case, $targetMs * 1_000_000, $schedule);
+        }
+        $result = analyzeCase($samples, $threshold, $caseSeed, $keys);
+        // Legacy reports used a shared stream. Never assign them a fictitious seed.
+        if (!isset($saved) || isset($samples['case_seed'])) {
+            $result['case_seed'] = $samples['case_seed'] ?? $caseSeed;
+        }
+        if (isset($samples['memory'])) {
+            $result['memory'] = $samples['memory'];
+        }
+        $report['results'][$case] = $result;
+        printResult($case, $result, $details);
+    }
+    if (!$details) {
+        echo PHP_EOL;
+    }
+    $ratios = array_column($report['results'], 'ratios');
+    foreach (array_keys($pairs) as $label) {
+        $counts = summarize(array_column($ratios, $label));
+        $report['summary'][$label] = $counts;
+        printSummary($label, $counts);
+    }
+
+    // Keep baseline resampling independent of the order used for timing.
+    if (isset($baseline)) {
+        printf("\n$primary relative to baseline %.12s | 95%% CI | %s threshold\n",
+            $baseline['metadata']['commit'] ?? 'unknown', thresholdLabel($regressionThreshold));
+        foreach ($report['results'] as $case => $result) {
+            if (in_array($case, $missing, true)) {
+                continue;
+            }
+            $change = comparison(
+                roundRatios($result['rounds'], $numerator, $denominator),
+                $regressionThreshold,
+                caseRandomizer(caseSeed($metadata['seed'], $case), "baseline:$primary"),
+                roundRatios($baseline['results'][$case]['rounds'], $numerator, $denominator),
+            );
+            $report['baseline']['changes'][$case] = $change;
+            printf("  %-16s    %s\n", $case, comparisonColumn($change));
+        }
+        $report['baseline']['summary'] = summarize($report['baseline']['changes']);
+        printSummary('vs baseline', $report['baseline']['summary']);
+    }
+
+    // Keep memory probes out of all timing workers, including calibration.
+    if (!isset($saved)) {
+        // Keep six probes per implementation for both two-way and three-way comparisons.
+        $memoryOrders = array_merge(...array_fill(0, intdiv(6, count($orders)), $orders));
+        $report['metadata']['memory_samples'] = count($memoryOrders);
+        $report['metadata']['memory_warmup'] = MEMORY_WARMUP;
+        foreach ($cases as $case) {
+            $report['results'][$case]['memory'] = measureMemory($directory, $case, $memoryOrders);
+        }
+    }
+    printMemory($report);
+    if ($path === null) {
+        return;
+    }
+    writeReport($path, $report);
+}
+
+function writeReport(string $path, array $report): void
+{
     $reportDirectory = dirname($path);
     if (!is_dir($reportDirectory) && !mkdir($reportDirectory, 0777, true) && !is_dir($reportDirectory)) {
         throw new RuntimeException("Cannot create $reportDirectory");
     }
-    $metadata = json_decode(file_get_contents($directory . '/build.json'), true, flags: JSON_THROW_ON_ERROR);
-    $cpuInfo = file_get_contents('/proc/cpuinfo');
-    preg_match('/^model name\s*:\s*(.+)$/m', $cpuInfo, $cpuModel);
-    $report = [
-        'metadata' => $metadata + [
-            'php' => PHP_VERSION, 'zts' => (bool) PHP_ZTS, 'debug' => (bool) PHP_DEBUG,
-            'system' => php_uname(), 'date' => gmdate(DATE_ATOM),
-            'cpu' => $cpuModel[1] ?? null, 'cpu_core' => getenv('BENCH_CPU'),
-            'rounds' => $roundCount, 'target_ms' => $targetMs, 'seed' => $seed,
-        ],
-        'results' => $results,
-    ];
     if (file_put_contents($path, json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n") === false) {
         throw new RuntimeException("Cannot write $path");
     }
     echo "Raw samples written to $path\n";
+}
+
+function buildMetadata(string $directory, int $roundCount, int $targetMs, int $seed): array
+{
+    $metadata = json_decode(file_get_contents($directory . '/build.json'), true, flags: JSON_THROW_ON_ERROR);
+    $cpuInfo = @file_get_contents('/proc/cpuinfo') ?: '';
+    preg_match('/^model name\s*:\s*(.+)$/m', $cpuInfo, $cpuModel);
+    preg_match('/^MemTotal:\s+(\d+) kB/m', @file_get_contents('/proc/meminfo') ?: '', $ram);
+    return $metadata + [
+        'php' => PHP_VERSION, 'zts' => (bool) PHP_ZTS, 'debug' => (bool) PHP_DEBUG,
+        'opcache_cli' => (bool) ini_get('opcache.enable_cli'), 'jit' => ini_get('opcache.jit') ?: 'off',
+        'system' => php_uname(), 'date' => gmdate(DATE_ATOM),
+        'cpu' => $cpuModel[1] ?? null, 'cpu_core' => getenv('BENCH_CPU'),
+        'logical_cpus' => preg_match_all('/^processor\s*:/m', $cpuInfo) ?: null,
+        'ram_kib' => isset($ram[1]) ? (int) $ram[1] : null,
+        'rounds' => $roundCount, 'target_ms' => $targetMs, 'seed' => $seed,
+        'bootstrap_samples' => BOOTSTRAP_SAMPLES,
+    ];
 }
 
 try {

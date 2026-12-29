@@ -10,6 +10,7 @@ comptime {
         .bench_build = benchBuild,
         .bench_invoke = benchInvoke,
         .bench_lookup = benchLookup,
+        .bench_identity = benchIdentity,
         .bench_cow = benchCow,
         .bench_split = benchSplit,
         .bench_upper = benchUpper,
@@ -68,10 +69,17 @@ fn benchInvoke(ctx: phpz.Ctx, callback: *phpz.zend.Callable, value: i64) !void {
     try callback.callAssumeExclusive(ctx.retval.ptr(), .{phpz.Zval.raw.init(.int, value)}, null);
 }
 
-inline fn benchLookup(values: *phpz.zend.Array, key: *phpz.zend.String) ?i64 {
+fn benchLookup(values: *phpz.zend.Array, key: *phpz.zend.String) ?i64 {
     const value = deref(values.symtableFindStr(key) orelse return null);
     const raw = phpz.Zval.raw;
     return if (raw.is(value, .int)) raw.asUnchecked(value, .int) else null;
+}
+
+fn benchIdentity(ctx: phpz.Ctx) !*phpz.Zval {
+    const args = try ctx.call.expectArgs(&.{
+        .{ .array = .{ .as = .zval } },
+    }, {});
+    return args[0];
 }
 
 fn benchCow(values: *phpz.zend.Array, replacement: i64) *phpz.zend.Array {

@@ -1,5 +1,11 @@
 .top-nav a:hover { color: var(--heading); }
 
+#page-layout {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: calc(100dvh - var(--header-height));
+}
+
 .home {
   --home-gutter: 40px;
   padding: 0;
@@ -82,6 +88,7 @@
 }
 .home-example {
   min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
@@ -98,17 +105,39 @@
   border: 0;
   background: transparent;
 }
-.home-example pre code, .project-command code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.example-line {
+  display: inline-block;
+  overflow: clip;
+  vertical-align: top;
+  white-space: pre;
+}
+.project-command code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.example-output {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 49px;
+  padding: 8px 10px 8px 16px;
+  background: var(--paper);
+  color: var(--muted);
+  font: 500 12px/1.6 var(--font-mono);
+}
+.example-output samp {
+  color: var(--heading);
+  font: 13px/1.6 var(--font-mono);
+}
+.example-control { margin-inline-start: auto; }
+.example-control.is-playing { color: var(--link); background: var(--selected); }
+.example-control:not(.is-playing) .example-skip,
+.example-control.is-playing svg:last-child { display: none; }
 .project-note {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
 }
 .home-project { padding: 24px var(--home-gutter); }
-.project-copy {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: start;
+.project-copy { grid-column: 2; grid-row: 1; align-self: start; }
+.project-copy, .example-control {
   display: grid;
   place-items: center;
   width: 32px;
@@ -120,7 +149,7 @@
   color: var(--muted);
   cursor: pointer;
 }
-.project-copy:is(:hover, :focus-visible) { background: var(--line); color: var(--heading); }
+:is(.project-copy, .example-control):is(:hover, :focus-visible) { background: var(--line); color: var(--heading); }
 .project-copy .copy-check, .project-copy.is-copied svg:first-child { display: none; }
 .project-copy.is-copied .copy-check { display: block; color: #20844b; }
 :root[data-theme="dark"] .project-copy.is-copied .copy-check { color: #65cf90; }
@@ -166,6 +195,7 @@
 .home-guides p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 24px; }
 .site-footer {
   display: flex;
+  width: 100%;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px;

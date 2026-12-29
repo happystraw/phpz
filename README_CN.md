@@ -129,6 +129,10 @@ PHP 加载扩展 → 读取模块条目 → 注册函数 → 执行模块启动�
 
 phpz 的设计受到 [ext-php-rs](https://github.com/extphprs/ext-php-rs) 的启发。
 
+## 项目展示
+
+- [php-ext-webview](https://github.com/happystraw/php-ext-webview) — 使用 phpz 构建的 PHP 扩展，支持在 Windows、macOS 和 Linux 桌面应用中嵌入原生 WebView。
+
 ## 许可证
 
 [MIT 许可证](./LICENSE)

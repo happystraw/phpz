@@ -139,6 +139,10 @@ Check out the [`examples/`](./examples/) directory for complete working examples
 
 phpz was inspired by [ext-php-rs](https://github.com/extphprs/ext-php-rs).
 
+## Showcase
+
+- [php-ext-webview](https://github.com/happystraw/php-ext-webview) — A PHP extension built with phpz that embeds native webviews in desktop applications on Windows, macOS, and Linux.
+
 ## License
 
 [MIT License](./LICENSE).

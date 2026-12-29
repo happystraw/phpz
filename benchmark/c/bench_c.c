@@ -117,6 +117,16 @@ PHP_FUNCTION(bench_lookup)
     RETURN_NULL();
 }
 
+PHP_FUNCTION(bench_identity)
+{
+    zval *values;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(values)
+    ZEND_PARSE_PARAMETERS_END();
+
+    RETURN_COPY(values);
+}
+
 PHP_FUNCTION(bench_cow)
 {
     HashTable *values;

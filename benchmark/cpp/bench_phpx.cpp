@@ -58,6 +58,11 @@ PHPX_FUNCTION(bench_lookup)
     return value.isInt() ? value : Variant{};
 }
 
+PHPX_FUNCTION(bench_identity)
+{
+    return args[0];
+}
+
 PHPX_FUNCTION(bench_cow)
 {
     Array values(args[0]);

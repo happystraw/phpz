@@ -11,17 +11,25 @@
             <div class="home-example" role="group" aria-label="$page.custom.get('example')">
                 <div>
                     <div class="example-file"><ctx :text="$page.custom.get('php')"></ctx> · my_php_extension.stub.php</div>
-                    <pre><code><span class="keyword">function</span> <span class="function">byteCount</span>(<span class="type">string</span> $value): <span class="type">int</span> {}</code></pre>
+                    <pre><code><span class="example-line"><span class="keyword">function</span> <span class="function">hello</span>(): <span class="type">string</span> {}</span></code></pre>
                 </div>
                 <div>
                     <div class="example-file"><ctx :text="$page.custom.get('zig')"></ctx> · src/root.zig</div>
-                    <pre><code><span class="keyword">pub fn</span> <span class="function">byteCount</span>(value: []<span class="keyword">const</span> <span class="type">u8</span>) <span class="type">usize</span> {
-    <span class="keyword">return</span> value.len;
-}</code></pre>
+                    <pre><code><span class="example-line"><span class="keyword">pub fn</span> <span class="function">hello</span>() []<span class="keyword">const</span> <span class="type">u8</span> {</span>
+<span class="example-line">    <span class="keyword">return</span> <span class="string">"Hello from Zig!"</span>;</span>
+<span class="example-line">}</span></code></pre>
                 </div>
                 <div>
                     <div class="example-file"><ctx :text="$page.custom.get('php_call')"></ctx> · example.php</div>
-                    <pre><code><span class="keyword">echo</span> <span class="function">byteCount</span>(<span class="string">"Zig"</span>); <span class="comment">// 3</span></code></pre>
+                    <pre><code><span class="example-line"><span class="keyword">echo</span> <span class="function">hello</span>();</span></code></pre>
+                </div>
+                <div class="example-output">
+                    <span :text="$page.custom.get('output')"></span>
+                    <samp class="example-line">Hello from Zig!</samp>
+                    <button type="button" class="example-control" hidden data-skip="$page.custom.get('skip')" data-replay="$page.custom.get('replay')">
+                        <svg class="ui-icon example-skip" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5v14l8-7zM10 5v14l8-7zM21 5v14"></path></svg>
+                        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7"></path></svg>
+                    </button>
                 </div>
             </div>
         </div>
