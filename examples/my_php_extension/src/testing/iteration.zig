@@ -146,7 +146,7 @@ fn checkMutableIterator() !void {
     defer table.release();
     for (0..8) |i| {
         var buffer: [16]u8 = undefined;
-        const key = try std.fmt.bufPrint(&buffer, "k{d}", .{i});
+        const key = try std.mem.print(&buffer, "k{d}", .{i});
         var value = Zval.raw.init(.int, @intCast(i));
         _ = table.update(key, &value);
     }
@@ -176,7 +176,7 @@ fn checkMutableIterator() !void {
         }
         for (9..40) |i| {
             var buffer: [16]u8 = undefined;
-            const key = try std.fmt.bufPrint(&buffer, "k{d}", .{i});
+            const key = try std.mem.print(&buffer, "k{d}", .{i});
             var value = Zval.raw.init(.int, @intCast(i));
             _ = table.update(key, &value);
         }

@@ -682,7 +682,7 @@ pub fn Sapi(comptime T: type, comptime options: Options(T)) type {
 
         fn report(comptime callback: []const u8, err: anyerror) void {
             var buffer: [256]u8 = undefined;
-            const message = std.fmt.bufPrint(&buffer, "SAPI {s}: {s}", .{ callback, @errorName(err) }) catch @errorName(err);
+            const message = std.mem.print(&buffer, "SAPI {s}: {s}", .{ callback, @errorName(err) }) catch @errorName(err);
             log(message, -1);
         }
     };

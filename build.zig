@@ -9,14 +9,27 @@ const BuildOptions = struct {
     windows_zts: bool,
     windows_debug: bool,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
 
-    fn getLibCFilePath(self: BuildOptions) ?std.Build.LazyPath {
-        return if (self.libc_file) |libc_file| .{ .cwd_relative = libc_file } else null;
+    fn getLibCFilePath(self: BuildOptions, b: *std.Build) ?std.Build.LazyPath {
+        return if (self.libc_file) |libc_file| b.graph.cwdRelativePath(libc_file) else null;
     }
 };
 
 pub fn build(b: *std.Build) void {
+    const config = Phpz.Config{
+        .root = b.path(""),
+        .translate_c = b.dependency("translate_c", .{}),
+        .arginfo_checker = addHostTool(b, "check-arginfo", "tools/check_arginfo.zig"),
+        .windows_patcher = addHostTool(b, "windows-patcher", "tools/windows_patcher.zig"),
+    };
+    if (!b.package.isRoot()) {
+        b.addNamedLazyPath("translate_c", config.translate_c.path(""));
+        b.installArtifact(config.arginfo_checker);
+        b.installArtifact(config.windows_patcher);
+        return;
+    }
+
     const options = BuildOptions{
         .php_include_dir = b.option([]const u8, "php-include-dir", "PHP include directory (main/, Zend/, TSRM/, ext/)") orelse "/usr/include/php",
         .php_lib_dir = b.option([]const u8, "php-lib-dir", "PHP library search directory (Windows: PHP SDK libraries)"),
@@ -26,24 +39,36 @@ pub fn build(b: *std.Build) void {
         .target = b.standardTargetOptions(.{}),
         .optimize = b.standardOptimizeOption(.{}),
     };
-    const mod = createPhpzModule(b, options);
 
-    b.default_step = addCheckStep(b, mod, options);
+    const mod = createPhpzModule(b, config, options);
+
+    b.setDefaultStep(addCheckStep(b, mod, options));
     addGenerateDocsStep(b, mod, options);
     addTestExamplesStep(b, options);
     addTestStep(b, mod, options);
 }
 
-fn createPhpzModule(b: *std.Build, options: BuildOptions) *std.Build.Module {
-    return Phpz.initInner(b, .{
+fn addHostTool(b: *std.Build, name: []const u8, source: []const u8) *std.Build.Step.Compile {
+    return b.addExecutable(.{
+        .name = name,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path(source),
+            .target = b.graph.host,
+            .optimize = .fast,
+        }),
+    });
+}
+
+fn createPhpzModule(b: *std.Build, config: Phpz.Config, options: BuildOptions) *std.Build.Module {
+    return Phpz.initInner(b, config, .{
         .translator = .{
             .c_source_file = b.path("build/phpz.h"),
             .target = options.target,
             .optimize = options.optimize,
         },
-        .libc_file = options.getLibCFilePath(),
-        .php_include_dir = .{ .cwd_relative = options.php_include_dir },
-        .php_lib_dir = if (options.php_lib_dir) |d| .{ .cwd_relative = d } else null,
+        .libc_file = options.getLibCFilePath(b),
+        .php_include_dir = b.graph.cwdRelativePath(options.php_include_dir),
+        .php_lib_dir = if (options.php_lib_dir) |d| b.graph.cwdRelativePath(d) else null,
         .windows_zts = options.windows_zts,
         .windows_debug = options.windows_debug,
     }).mod;
@@ -54,7 +79,7 @@ fn addCheckStep(b: *std.Build, mod: *std.Build.Module, options: BuildOptions) *s
         .name = "phpz",
         .root_module = mod,
     });
-    lib_check.setLibCFile(options.getLibCFilePath());
+    lib_check.setLibCFile(options.getLibCFilePath(b));
     const check = b.step("check", "Check that phpz builds correctly");
     check.dependOn(&lib_check.step);
     return check;
@@ -68,7 +93,7 @@ fn addGenerateDocsStep(b: *std.Build, mod: *std.Build.Module, options: BuildOpti
         .name = "phpz",
         .root_module = mod,
     });
-    doc_obj.setLibCFile(options.getLibCFilePath());
+    doc_obj.setLibCFile(options.getLibCFilePath(b));
 
     const site = b.addSystemCommand(&.{ "zine", "release", "--force" });
     site.setCwd(b.path("docs"));
@@ -84,7 +109,7 @@ fn addTestStep(b: *std.Build, mod: *std.Build.Module, options: BuildOptions) voi
     const test_lib = b.addTest(.{
         .root_module = mod,
     });
-    test_lib.setLibCFile(options.getLibCFilePath());
+    test_lib.setLibCFile(options.getLibCFilePath(b));
     // PHP/Zend symbols are supplied by the PHP host, so these library tests
     // only check compilation. Runtime assertions belong in the example PHPTs.
     const step = b.step("test", "Compile library tests and run standalone tool tests");
@@ -95,7 +120,7 @@ fn addTestStep(b: *std.Build, mod: *std.Build.Module, options: BuildOptions) voi
         "tools/windows_patcher.zig",
     }) |path| {
         const tool_tests = b.addTest(.{
-            .name = b.fmt("{s}-tests", .{std.fs.path.stem(path)}),
+            .name = b.fmt("{s}-tests", .{std.Io.Dir.path.stem(path)}),
             .root_module = b.createModule(.{
                 .root_source_file = b.path(path),
                 .target = b.graph.host,
@@ -117,11 +142,11 @@ fn addTestExamplesStep(b: *std.Build, options: BuildOptions) void {
         test_cmd.addArg(b.fmt("-Dphp-include-dir={s}", .{options.php_include_dir}));
         test_cmd.addArg(b.fmt("-Doptimize={s}", .{@tagName(options.optimize)}));
         if (options.libc_file) |libc_file| {
-            const absolute_path = std.fs.path.resolve(b.allocator, &.{libc_file}) catch @panic("OOM");
+            const absolute_path = std.Io.Dir.path.resolveAlloc(b.allocator, &.{libc_file}) catch @panic("OOM");
             test_cmd.addArg(b.fmt("-Dlibc-file={s}", .{absolute_path}));
         }
         if (!options.target.query.isNativeTriple()) {
-            test_cmd.addArg(b.fmt("-Dtarget={s}", .{options.target.query.zigTriple(b.allocator) catch unreachable}));
+            test_cmd.addArg(b.fmt("-Dtarget={f}", .{std.fmt.alt(&options.target.query, .printZigTriple)}));
         }
         if (options.target.result.os.tag == .windows) {
             if (options.php_lib_dir) |lib_dir| {

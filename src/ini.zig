@@ -229,7 +229,7 @@ pub const int = struct {
     }
 
     fn format(value: i64, buffer: []u8) ![]const u8 {
-        return std.fmt.bufPrint(buffer, "{d}", .{value});
+        return std.mem.print(buffer, "{d}", .{value});
     }
 };
 
@@ -252,7 +252,7 @@ pub const float = struct {
     }
 
     fn format(value: f64, buffer: []u8) ![]const u8 {
-        return std.fmt.bufPrint(buffer, "{e}", .{value});
+        return std.mem.print(buffer, "{e}", .{value});
     }
 };
 

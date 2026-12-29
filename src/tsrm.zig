@@ -1,5 +1,5 @@
 const std = @import("std");
-const builtin = @import("builtin");
+const target = @import("builtin").target;
 
 const c = @import("c.zig").c;
 const phpz_options = @import("phpz_options");
@@ -47,7 +47,7 @@ pub fn envUnlock() void {
 /// JIT. The cache is valid while the calling thread owns live TSRM resources;
 /// it must not be read after freeThread() or shutdown(). Zero means unavailable.
 const tcb_fast_path_enabled = zts and phpz_options.tsrmls_cache_tcb_fast_path and
-    builtin.os.tag == .linux and (builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64);
+    target.os.tag == .linux and (target.cpu.arch == .x86_64 or target.cpu.arch == .aarch64);
 var tsrmls_cache_tcb_offset: usize = 0;
 
 /// Look up PHP's TLS layout. Called at module startup, before other threads run PHP.
@@ -57,7 +57,7 @@ pub fn initTcbOffset() void {
 
 inline fn readCacheFromTcb(offset: usize) ?*anyopaque {
     // Same thread pointer reads as std.os.linux.tls, which is off limits with libc.
-    const thread_pointer = switch (comptime builtin.cpu.arch) {
+    const thread_pointer = switch (comptime target.cpu.arch) {
         .x86_64 => asm ("movq %%fs:0, %[tp]"
             : [tp] "=r" (-> usize),
         ),

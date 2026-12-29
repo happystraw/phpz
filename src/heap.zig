@@ -180,7 +180,7 @@ const DebugSourceLocation = if (c.ZEND_DEBUG == 1) struct {
 
     /// Cache: return address → trace. Avoids repeated DWARF resolution
     /// for allocations from the same call site (e.g. inside loops).
-    var cache: std.AutoArrayHashMapUnmanaged(usize, DebugSourceLocation) = .{};
+    var cache: std.array_hash_map.Auto(usize, DebugSourceLocation) = .empty;
 
     /// Guards storage, cache and DWARF state, which ZTS request threads share.
     var mutex: std.Io.Mutex = .init;
@@ -234,18 +234,18 @@ const DebugSourceLocation = if (c.ZEND_DEBUG == 1) struct {
             if (symbols.items[0].source_location) |sl| {
                 if (first_line == 0 and !isStdLibPath(sl.file_name)) {
                     first_line = sl.line;
-                    first_file = allocator.dupe(u8, std.fs.path.basename(sl.file_name)) catch "";
+                    first_file = allocator.dupe(u8, std.Io.Dir.path.basename(sl.file_name)) catch "";
                 }
-                const written = std.fmt.bufPrint(buf[pos.*..], "#{d}: {s}:{d}:{d}\n", .{ i, sl.file_name, sl.line, sl.column }) catch break;
+                const written = std.mem.print(buf[pos.*..], "#{d}: {s}:{d}:{d}\n", .{ i, sl.file_name, sl.line, sl.column }) catch break;
                 pos.* += written.len;
             } else {
-                const written = std.fmt.bufPrint(buf[pos.*..], "#{d}: 0x{x}\n", .{ i, addr }) catch break;
+                const written = std.mem.print(buf[pos.*..], "#{d}: 0x{x}\n", .{ i, addr }) catch break;
                 pos.* += written.len;
             }
         }
         if (first_file.len != 0) {
             defer allocator.free(first_file);
-            const written = std.fmt.bufPrint(buf[pos.*..], "> {s}", .{first_file}) catch return first_line;
+            const written = std.mem.print(buf[pos.*..], "> {s}", .{first_file}) catch return first_line;
             pos.* += written.len;
         }
         return first_line;
@@ -255,8 +255,8 @@ const DebugSourceLocation = if (c.ZEND_DEBUG == 1) struct {
     /// Checks for `lib/std/` as consecutive path components (Unix: `/lib/std/`,
     /// Windows: `\lib\std\`).
     fn isStdLibPath(path: []const u8) bool {
-        return std.mem.indexOf(u8, path, "/lib/std/") != null or
-            std.mem.indexOf(u8, path, "\\lib\\std\\") != null;
+        return std.mem.find(u8, path, "/lib/std/") != null or
+            std.mem.find(u8, path, "\\lib\\std\\") != null;
     }
 
     test {

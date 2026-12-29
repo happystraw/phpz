@@ -21,14 +21,14 @@ pub const Resource = opaque {
             /// Create a request resource taking ownership of value through options.destroy.
             /// Ownership: caller owns one resource reference.
             pub fn init(value: *T) *Resource {
-                std.debug.assert(type_id >= 0);
+                std.safety.assert(type_id >= 0);
                 return Resource.from(c.zend_register_resource(value, type_id));
             }
 
             /// Borrow the payload after Zend checks the resource type and open state.
             /// Keep the resource alive and open while using the returned pointer.
             pub fn fetch(resource: *Resource) exception.Error!*T {
-                std.debug.assert(type_id >= 0);
+                std.safety.assert(type_id >= 0);
                 const value = c.zend_fetch_resource(resource.ptr(), options.name.ptr, type_id) orelse
                     return exception.pending() orelse error.PhpException;
                 return @ptrCast(@alignCast(value));

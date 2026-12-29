@@ -40,7 +40,7 @@ const NativeCache = struct {
     /// in the current scope. Released/live trampolines require fresh resolution;
     /// never shallow-copy ownership of a heap-allocated trampoline.
     pub fn retain(source: *Callable) Callable.ParseError!NativeCache {
-        std.debug.assert(source.fci.size != 0);
+        std.safety.assert(source.fci.size != 0);
         if (source.fcc.function_handler) |handler| {
             if (handler.*.common.fn_flags & c.ZEND_ACC_CALL_VIA_TRAMPOLINE == 0) {
                 var self: NativeCache = .{ .fcc = source.fcc };
@@ -73,7 +73,7 @@ const NativeCache = struct {
     /// Argument and return ownership follow Callable.call().
     /// Trampolines are copied by Zend for each call, so magic methods are reusable.
     pub fn call(self: *NativeCache, retval: ?*c.zval, args: anytype, named_params: ?*Array) Callable.CallError!void {
-        std.debug.assert(self.isInitialized());
+        std.safety.assert(self.isInitialized());
         if (!globals.executor().ptr().active) return error.CallFailed;
         var buffer: CallArgs.Buffer(@TypeOf(args)) = undefined;
         const params = CallArgs.init(args, &buffer);
@@ -117,7 +117,7 @@ const LegacyCache = struct {
     /// Preserve an existing resolved handler and its original scope. PHP 8.2
     /// still refetches released magic trampolines when invoking the callable.
     pub fn retain(source: *Callable) Callable.ParseError!LegacyCache {
-        std.debug.assert(source.fci.size != 0);
+        std.safety.assert(source.fci.size != 0);
         if (source.fcc.function_handler) |handler| {
             if (handler.*.common.fn_flags & c.ZEND_ACC_CALL_VIA_TRAMPOLINE != 0)
                 return init(&source.fci.function_name, null);
@@ -144,13 +144,13 @@ const LegacyCache = struct {
 
     /// Requires an initialized cache; argument and return ownership follow Callable.call().
     pub fn call(self: *LegacyCache, retval: ?*c.zval, args: anytype, named_params: ?*Array) Callable.CallError!void {
-        std.debug.assert(self.isInitialized());
+        std.safety.assert(self.isInitialized());
         return self.callable.call(retval, args, named_params);
     }
 
     /// Requires an initialized cache, as for call().
     pub fn tryCall(self: *LegacyCache, retval: ?*c.zval, params: anytype, named_params: ?*Array) Callable.TryCallError!void {
-        std.debug.assert(self.isInitialized());
+        std.safety.assert(self.isInitialized());
         return self.callable.tryCall(retval, params, named_params);
     }
 };

@@ -1,8 +1,8 @@
 const std = @import("std");
-const builtin = @import("builtin");
+const target = @import("builtin").target;
 
-pub const fn_cc: std.builtin.CallingConvention = if (builtin.os.tag == .windows and builtin.abi == .msvc)
-    switch (builtin.cpu.arch) {
+pub const fn_cc: std.lang.CallingConvention = if (target.os.tag == .windows and target.abi == .msvc)
+    switch (target.cpu.arch) {
         .x86_64 => .{ .x86_64_vectorcall = .{} },
         .x86 => .{ .x86_vectorcall = .{} },
         else => .c,
@@ -10,4 +10,4 @@ pub const fn_cc: std.builtin.CallingConvention = if (builtin.os.tag == .windows 
 else
     .c;
 
-pub const use_dll_import = builtin.os.tag == .windows and builtin.abi == .msvc and @import("phpz_options").shared;
+pub const use_dll_import = target.os.tag == .windows and target.abi == .msvc and @import("phpz_options").shared;

@@ -722,7 +722,7 @@ pub const Zval = opaque {
         /// immutable arrays have no refcounted flag but a valid header, as in
         /// Zend's zval_refcount_p().
         pub inline fn refcount(z: *c.zval) u32 {
-            std.debug.assert(raw.isRefcounted(z) or raw.is(z, .array));
+            std.safety.assert(raw.isRefcounted(z) or raw.is(z, .array));
             return c.zval_refcount_p(z);
         }
         /// Increment the refcount only when the zval is refcounted, like Z_TRY_ADDREF_P.

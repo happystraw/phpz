@@ -65,7 +65,7 @@ pub fn serialize(value: *Zval) exception.Error!*String {
 /// Invalid input returns false and may warn; false is also a valid decoded value.
 /// Never deserialize untrusted input, even with class restrictions.
 pub fn unserialize(destination: *Zval, input: []const u8, options: UnserializeOptions) UnserializeError!void {
-    std.debug.assert(destination.is(.undef) or destination.is(.null));
+    std.safety.assert(destination.is(.undef) or destination.is(.null));
     const array = try options.toArray();
     defer array.release();
     c.php_unserialize_with_options(destination.ptr(), input.ptr, input.len, array.ptr(), "unserialize");

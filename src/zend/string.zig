@@ -2,7 +2,7 @@ const std = @import("std");
 const phpz = @import("../root.zig");
 const c = phpz.c;
 const globals = phpz.globals;
-const assert = std.debug.assert;
+const assert = std.safety.assert;
 
 pub const String = opaque {
     /// Create an empty string.

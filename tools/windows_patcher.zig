@@ -114,7 +114,7 @@ const Patcher = struct {
     gpa: std.mem.Allocator,
     tree: std.zig.Ast,
     fixups: std.zig.Ast.Render.Fixups = .{},
-    dllimport_data_symbols: std.StringHashMapUnmanaged(DllImportDataSymbol) = .empty,
+    dllimport_data_symbols: std.hash_map.String(DllImportDataSymbol) = .empty,
     allocated_replacements: std.ArrayList([]u8) = .empty,
 
     const Options = struct {
@@ -182,7 +182,7 @@ const Patcher = struct {
         try self.collectFunctionBodyRanges(&fn_body_ranges);
         if (fn_body_ranges.items.len == 0) return false;
 
-        var addressed_identifiers: std.AutoHashMapUnmanaged(std.zig.Ast.Node.Index, void) = .empty;
+        var addressed_identifiers: std.hash_map.Auto(std.zig.Ast.Node.Index, void) = .empty;
         defer addressed_identifiers.deinit(self.gpa);
 
         var changed = false;
@@ -258,7 +258,7 @@ const Patcher = struct {
     }
 
     fn allocReplacement(self: *Patcher, comptime fmt: []const u8, args: anytype) ![]const u8 {
-        const replacement = try std.fmt.allocPrint(self.gpa, fmt, args);
+        const replacement = try self.gpa.print(fmt, args);
         errdefer self.gpa.free(replacement);
         try self.allocated_replacements.append(self.gpa, replacement);
         return replacement;
@@ -329,11 +329,11 @@ test "default whitelist covers PHP inline data dependencies" {
         "zend_tolower_map",
         "zend_write",
     }) |name| {
-        const expected = try std.fmt.allocPrint(std.testing.allocator, ".name = \"{s}\", .is_dll_import = true", .{name});
+        const expected = try std.testing.allocator.print(".name = \"{s}\", .is_dll_import = true", .{name});
         defer std.testing.allocator.free(expected);
-        try std.testing.expect(std.mem.indexOf(u8, result.items, expected) != null);
+        try std.testing.expect(std.mem.find(u8, result.items, expected) != null);
     }
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "@extern(*const [256]u8") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "@extern(*const [256]u8") != null);
 }
 
 test "default whitelist patches PHP 8.3 and 8.4 empty fcall constants" {
@@ -352,8 +352,8 @@ test "default whitelist patches PHP 8.3 and 8.4 empty fcall constants" {
         .dllimport_data_symbols = &default_dllimport_data_symbols,
         .dllimport_data_prefixes = &default_dllimport_data_prefixes,
     });
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "fci.* = (@extern(*const zend_fcall_info, .{ .name = \"empty_fcall_info\", .is_dll_import = true }).*)") != null);
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "memcpy(fcc, @extern(*const zend_fcall_info_cache, .{ .name = \"empty_fcall_info_cache\", .is_dll_import = true })") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "fci.* = (@extern(*const zend_fcall_info, .{ .name = \"empty_fcall_info\", .is_dll_import = true }).*)") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "memcpy(fcc, @extern(*const zend_fcall_info_cache, .{ .name = \"empty_fcall_info_cache\", .is_dll_import = true })") != null);
 }
 
 test "patches address-of dllimport data references in function bodies" {
@@ -375,8 +375,8 @@ test "patches address-of dllimport data references in function bodies" {
         .dllimport_data_symbols = &dllimport_data_symbols,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "untouched = &std_object_handlers") != null);
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "ce.default_object_handlers = @extern(*const zend_object_handlers, .{ .name = \"std_object_handlers\", .is_dll_import = true })") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "untouched = &std_object_handlers") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "ce.default_object_handlers = @extern(*const zend_object_handlers, .{ .name = \"std_object_handlers\", .is_dll_import = true })") != null);
 }
 
 test "patches value dllimport data references in function bodies" {
@@ -398,7 +398,7 @@ test "patches value dllimport data references in function bodies" {
         .dllimport_data_prefixes = &dllimport_data_prefixes,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "var class_entry = (@extern(*[*c]zend_class_entry, .{ .name = \"zend_ce_exception\", .is_dll_import = true }).*)") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "var class_entry = (@extern(*[*c]zend_class_entry, .{ .name = \"zend_ce_exception\", .is_dll_import = true }).*)") != null);
 }
 
 test "patches dllimport function pointer data calls in function bodies" {
@@ -420,5 +420,5 @@ test "patches dllimport function pointer data calls in function bodies" {
         .dllimport_data_symbols = &dllimport_data_symbols,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, result.items, "(@extern(*zend_string_init_interned_func_t, .{ .name = \"zend_string_init_interned\", .is_dll_import = true }).*).?(\"Example\", 7, true)") != null);
+    try std.testing.expect(std.mem.find(u8, result.items, "(@extern(*zend_string_init_interned_func_t, .{ .name = \"zend_string_init_interned\", .is_dll_import = true }).*).?(\"Example\", 7, true)") != null);
 }

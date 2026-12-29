@@ -259,7 +259,7 @@ pub const CallFrame = opaque {
 
         const has_variadic = comptime specs.len != 0 and specs[specs.len - 1] == .variadic;
 
-        if (comptime builtin.mode == .debug) self.assertArgsDeclaration(min, @intCast(specs.len - @intFromBool(has_variadic)), has_variadic);
+        if (comptime builtin.optimize == .debug) self.assertArgsDeclaration(min, @intCast(specs.len - @intFromBool(has_variadic)), has_variadic);
         if (comptime !has_variadic) try self.expectNoExtraNamedArgs();
 
         const max: u32 = if (comptime has_variadic) std.math.maxInt(u32) else @intCast(specs.len);

@@ -19,15 +19,15 @@ pub fn build(b: *std.Build) void {
     const symbols = b.option([]const []const u8, "force-undefined-symbol", "Symbols to resolve from static libraries (repeatable)") orelse &.{};
 
     const phpz_dep = b.dependency("phpz", .{});
-    const phpz = Phpz.init(phpz_dep, .{
+    const phpz = Phpz.init(b, phpz_dep, .{
         .translator = .{
             .c_source_file = b.path("custom_sapi.h"),
             .target = target,
             .optimize = optimize,
         },
-        .php_include_dir = .{ .cwd_relative = php_include_dir },
-        .php_lib_dir = if (php_lib_dir) |dir| .{ .cwd_relative = dir } else null,
-        .libc_file = if (libc_file) |path| .{ .cwd_relative = path } else null,
+        .php_include_dir = b.graph.cwdRelativePath(php_include_dir),
+        .php_lib_dir = if (php_lib_dir) |dir| b.graph.cwdRelativePath(dir) else null,
+        .libc_file = if (libc_file) |path| b.graph.cwdRelativePath(path) else null,
         .windows_zts = windows_zts,
         .windows_debug = windows_debug,
         .shared = shared,
@@ -54,13 +54,13 @@ pub fn build(b: *std.Build) void {
         for (frameworks) |framework| mod.linkFramework(framework, .{});
         for (symbols) |symbol| exe.forceUndefinedSymbol(symbol);
         if (target.result.os.tag != .windows and shared) {
-            if (php_lib_dir) |dir| mod.addRPath(.{ .cwd_relative = dir });
+            if (php_lib_dir) |dir| mod.addRPath(b.graph.cwdRelativePath(dir));
         }
         if (!testing) {
             b.installArtifact(exe);
             const run = b.addSystemCommand(&.{"php"});
             run.addFileArg(b.path("tests/run.php"));
-            run.addArtifactArg(exe);
+            run.addArtifactArg2(exe, .{});
             test_step.dependOn(&run.step);
         } else {
             install_tests.dependOn(&b.addInstallArtifact(exe, .{}).step);

@@ -10,13 +10,25 @@ const Translator = @import("translate_c").Translator;
 
 const Phpz = @This();
 
+/// Package paths and host tools provided by phpz.
+config: Config,
+
+/// Build options for PHP extensions and SAPI hosts created by this instance.
+options: Options,
+
 /// The phpz module imported by PHP extensions and SAPI hosts.
 mod: *Build.Module,
 
-/// Advanced access to the translator used to produce the PHP C bindings.
+/// Translator that generates the PHP C bindings for this module.
 c: Translator,
 
-options: Options,
+/// Package resources shared by the phpz build and downstream projects.
+pub const Config = struct {
+    root: Build.LazyPath,
+    translate_c: *Build.Dependency,
+    arginfo_checker: *Build.Step.Compile,
+    windows_patcher: *Build.Step.Compile,
+};
 
 /// Configuration for building PHP extensions and SAPI hosts with Zig.
 pub const Options = struct {
@@ -67,16 +79,23 @@ pub const Options = struct {
 };
 
 /// Initialize Phpz from a build dependency.
-pub fn init(phpz_dep: *Build.Dependency, options: Options) Phpz {
-    return initInner(phpz_dep.builder, options);
+pub fn init(b: *Build, phpz_dep: *Build.Dependency, options: Options) Phpz {
+    return initInner(b, .{
+        .root = phpz_dep.path(""),
+        .translate_c = phpz_dep.namedLazyPath("translate_c").dependency.dependency,
+        .arginfo_checker = phpz_dep.artifact("check-arginfo"),
+        .windows_patcher = phpz_dep.artifact("windows-patcher"),
+    }, options);
 }
 
-pub fn initInner(b: *Build, options: Options) Phpz {
-    const c = createPhpCTranslator(b, options);
+/// The phpz build supplies its own resources because it has no dependency on itself.
+/// Downstream projects should use init.
+pub fn initInner(b: *Build, config: Config, options: Options) Phpz {
+    const c = createPhpCTranslator(b, config, options);
     const mod = b.createModule(.{
         .target = options.translator.target,
         .optimize = options.translator.optimize,
-        .root_source_file = b.path("src/root.zig"),
+        .root_source_file = config.root.path(b, "src/root.zig"),
         .imports = &.{
             // Import PHP C bindings as "php_c"
             .{ .name = "php_c", .module = c.mod },
@@ -85,7 +104,7 @@ pub fn initInner(b: *Build, options: Options) Phpz {
     });
 
     // Include paths for phpz headers and the C wrapper.
-    mod.addIncludePath(b.path("build"));
+    mod.addIncludePath(config.root.path(b, "build"));
     if (options.php_include_dir) |root| {
         mod.addIncludePath(root);
         mod.addIncludePath(root.path(b, "main"));
@@ -120,7 +139,7 @@ pub fn initInner(b: *Build, options: Options) Phpz {
     }
     if (options.shared) mod.addCMacro("ZEND_COMPILE_DL_EXT", "1");
     mod.addCSourceFile(.{
-        .file = b.path("build/phpz_wrapper.c"),
+        .file = config.root.path(b, "build/phpz_wrapper.c"),
         // Each shared extension owns its TLS cache; do not interpose PHP's cache.
         .flags = if (options.shared) &.{"-fvisibility=hidden"} else &.{},
     });
@@ -131,20 +150,25 @@ pub fn initInner(b: *Build, options: Options) Phpz {
     mod_opts.addOption(bool, "tsrmls_cache_tcb_fast_path", options.tsrmls_cache_tcb_fast_path);
     mod_opts.addOption(usize, "debug_leak_trace_frames", options.debug_leak_trace_frames);
     mod.addOptions("phpz_options", mod_opts);
-    return .{ .mod = mod, .c = c, .options = options };
+    return .{
+        .config = config,
+        .options = options,
+        .mod = mod,
+        .c = c,
+    };
 }
 
-fn createPhpCTranslator(b: *Build, options: Options) Translator {
-    const translate_c_dep = b.dependency("translate_c", .{});
+fn createPhpCTranslator(b: *Build, config: Config, options: Options) Translator {
     var translator_options = options.translator;
 
     // Override translator options managed by Phpz.
+    translator_options.char_signedness = .unsigned;
     translator_options.strict_flex_arrays = .@"1";
     translator_options.libc_file = options.libc_file;
 
-    var c: Translator = .init(translate_c_dep, translator_options);
+    var c: Translator = .init(b, config.translate_c, translator_options);
     // phpz.h
-    c.addIncludePath(b.path("build"));
+    c.addIncludePath(config.root.path(b, "build"));
     c.defineCMacro("PHPZ_TRANSLATE_C", "1");
     if (options.static_tsrmls_cache) c.defineCMacro("PHPZ_STATIC_TSRMLS_CACHE", "1");
     if (translator_options.target.result.abi.isMusl()) c.defineCMacro("PHPZ_MUSL", "1");
@@ -181,7 +205,7 @@ fn createPhpCTranslator(b: *Build, options: Options) Translator {
 
     if (translator_options.target.result.os.tag == .windows) {
         if (translator_options.target.result.abi == .msvc) {
-            if (options.shared) patchWindowsBindings(b, &c, translator_options);
+            if (options.shared) patchWindowsBindings(b, config.windows_patcher, &c, translator_options);
         } else {
             c.run.step.dependOn(&b.addFail("Windows PHP extensions require the MSVC ABI; use -Dtarget=native-windows-msvc").step);
         }
@@ -220,7 +244,7 @@ pub fn addExtension(self: Phpz, b: *Build, options: Build.LibraryOptions) *Build
     }
 
     if (self.options.check_arginfo) {
-        lib.step.dependOn(addArginfoCheckStep(self, b, options.name));
+        lib.step.dependOn(self.addArginfoCheckStep(b, options.name));
     }
     return lib;
 }
@@ -253,37 +277,21 @@ pub fn addSapiExecutable(self: Phpz, b: *Build, options: Build.ExecutableOptions
 }
 
 fn addArginfoCheckStep(self: Phpz, b: *Build, extension_name: []const u8) *Build.Step {
-    const checker = b.addExecutable(.{
-        .name = "check-arginfo",
-        .root_module = b.createModule(.{
-            .root_source_file = self.mod.owner.path("tools/check_arginfo.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseSafe,
-        }),
-    });
-    const run = b.addRunArtifact(checker);
-    run.setName(b.fmt("check {s} arginfo", .{extension_name}));
+    const run = b.addRunArtifact(self.config.arginfo_checker);
+    run.setName(b.fmt("check arginfo for {s}", .{extension_name}));
     run.addFileArg(b.path(b.fmt("{s}.stub.php", .{extension_name})));
     run.addFileArg(b.path(b.fmt("{s}_arginfo.h", .{extension_name})));
     return &run.step;
 }
 
-fn patchWindowsBindings(b: *Build, translate_c: *Translator, options: Translator.Options) void {
-    const patcher = b.addExecutable(.{
-        .name = "windows-patcher",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/windows_patcher.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseSafe,
-        }),
-    });
+fn patchWindowsBindings(b: *Build, patcher: *Build.Step.Compile, translate_c: *Translator, options: Translator.Options) void {
+    const name = std.Io.Dir.path.stem(b.fmt("{f}", .{options.c_source_file}));
     const run = b.addRunArtifact(patcher);
-    run.setName("patch Windows PHP bindings");
+    run.setName(b.fmt("patch Windows PHP bindings for {s}", .{name}));
 
     const raw_output_file = translate_c.output_file;
     run.addFileArg(raw_output_file);
-    const name = std.fs.path.stem(b.fmt("{f}", .{options.c_source_file}));
-    const output_file = run.addOutputFileArg(b.fmt("{s}.patched.zig", .{name}));
+    const output_file = run.addOutputFileArg2(b.fmt("{s}.patched.zig", .{name}), .{});
 
     translate_c.mod.root_source_file = output_file;
     translate_c.output_file = output_file;

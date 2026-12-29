@@ -30,7 +30,7 @@ const functions = struct {
     /// function greet(string $name): string
     pub fn greet(name: []const u8) !*phpz.zend.String {
         var buffer: [256]u8 = undefined;
-        const result = try std.fmt.bufPrint(&buffer, "Hello, {s}!", .{name});
+        const result = try std.mem.print(&buffer, "Hello, {s}!", .{name});
         return .init(result, false);
     }
 };

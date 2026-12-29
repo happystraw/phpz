@@ -214,7 +214,7 @@ pub fn functions(comptime T: type, comptime options: struct { namespace: []const
 ///         .{ .string = .{} },
 ///     }, {});
 ///     var buffer: [256]u8 = undefined;
-///     const greeting = try std.fmt.bufPrint(&buffer, "Hello, {s}!", .{args[0]});
+///     const greeting = try std.mem.print(&buffer, "Hello, {s}!", .{args[0]});
 ///     ctx.retval.set(.string, greeting);
 /// }
 ///

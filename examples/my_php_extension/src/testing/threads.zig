@@ -69,7 +69,7 @@ fn checkRequests(shared: *Shared, index: usize) void {
 
         const iterations = 400 + index * 50 + request_index * 7;
         var buffer: [128]u8 = undefined;
-        const setup = std.fmt.bufPrint(&buffer, "$threadId = {d}; $rounds = {d};", .{ index, iterations }) catch unreachable;
+        const setup = std.mem.print(&buffer, "$threadId = {d}; $rounds = {d};", .{ index, iterations }) catch unreachable;
         const executed = blk: {
             phpz.tryEval(setup, null, "thread request setup") catch break :blk false;
             const script = @embedFile("thread_request.php");

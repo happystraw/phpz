@@ -645,7 +645,7 @@ fn BackedClass(comptime class_name: [:0]const u8, comptime T: type, comptime opt
 
             entry = try resolved.register();
 
-            if (comptime builtin.mode == .debug) {
+            if (comptime builtin.optimize == .debug) {
                 if (c.phpz_class_entry_has_create_object(entry.ptr())) {
                     const parent_name = if (entry.parent()) |parent| parent.name() else "its parent";
                     errors.warning(class_name ++ " cannot have Zig backing: %s allocates its own objects; use T = void", .{parent_name.ptr});

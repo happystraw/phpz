@@ -10,7 +10,7 @@ namespace Phpz\Tools;
 // phpcs:disable Generic.Files.LineLength.TooLong -- Embedded Zig templates use Zig formatting.
 
 const MIN_PHP_VERSION = '8.2.0';
-const MIN_ZIG_VERSION = '0.17.0';
+const MIN_ZIG_VERSION = '0.18.0-dev.2032+ce820ab09';
 const PHPZ_REPOSITORY = 'git+https://github.com/happystraw/phpz';
 const DEFAULT_PHPZ_SPEC = PHPZ_REPOSITORY;
 const DEFAULT_PHP_INCLUDE_DIR = '/usr/include/php';
@@ -725,7 +725,7 @@ const PHPZ_WINDOWS_BUILD_OPTIONS_TEMPLATE = <<<'ZIG'
 ZIG;
 
 const PHPZ_WINDOWS_INIT_OPTIONS_TEMPLATE = <<<'ZIG'
-        .php_lib_dir = if (php_lib_dir) |lib_dir| .{ .cwd_relative = lib_dir } else null,
+        .php_lib_dir = if (php_lib_dir) |lib_dir| b.graph.cwdRelativePath(lib_dir) else null,
         .windows_zts = windows_zts,
         .windows_debug = windows_debug,
 ZIG;
@@ -1104,14 +1104,14 @@ pub fn build(b: *std.Build) void {
 
     // Initialize phpz and translate PHP headers.
     const phpz_dep = b.dependency("phpz", .{});
-    const phpz = Phpz.init(phpz_dep, .{
+    const phpz = Phpz.init(b, phpz_dep, .{
         .translator = .{
             .c_source_file = b.path("{{EXT_NAME}}.h"),
             .target = target,
             .optimize = optimize,
         },
-        .libc_file = if (libc_file) |file| .{ .cwd_relative = file } else null,
-        .php_include_dir = .{ .cwd_relative = php_include_dir },
+        .libc_file = if (libc_file) |file| b.graph.cwdRelativePath(file) else null,
+        .php_include_dir = b.graph.cwdRelativePath(php_include_dir),
 {{PHPZ_WINDOWS_INIT_OPTIONS}}
         .shared = shared,
         .lto = lto,
@@ -1322,7 +1322,7 @@ const functions = struct {
     /// function greet(string $name): string
     pub fn greet(name: []const u8) !*phpz.zend.String {
         var buffer: [256]u8 = undefined;
-        const result = try std.fmt.bufPrint(&buffer, "Hello, {s}!", .{name});
+        const result = try std.mem.print(&buffer, "Hello, {s}!", .{name});
         return .init(result, false);
     }
 };

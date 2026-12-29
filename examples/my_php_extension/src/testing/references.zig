@@ -10,13 +10,13 @@ pub fn makeReference(value: *Zval) *Reference {
     const wrapped = Zval.from(&result);
     wrapped.makeRef();
     const ref = wrapped.asUnchecked(.reference);
-    std.debug.assert(ref.refcount() == 1);
+    std.safety.assert(ref.refcount() == 1);
 
     var alias: phpz.c.zval = undefined;
     Zval.raw.copy(&alias, &result);
     Zval.raw.makeRef(&alias);
-    std.debug.assert(Zval.raw.asUnchecked(&alias, .reference) == ref);
-    std.debug.assert(ref.refcount() == 2 and !Zval.raw.is(ref.val(), .reference));
+    std.safety.assert(Zval.raw.asUnchecked(&alias, .reference) == ref);
+    std.safety.assert(ref.refcount() == 2 and !Zval.raw.is(ref.val(), .reference));
     Zval.raw.release(&alias);
     return ref;
 }
@@ -41,7 +41,7 @@ pub fn createReference(type_name: []const u8, value: *Zval) !*Reference {
             const input = if (kind == .null) {} else try value.as(kind);
             if (comptime kind == .str or kind == .array or kind == .object or kind == .resource) value.tryAddref();
             const ref = Reference.init(kind, input);
-            std.debug.assert(ref.refcount() == 1);
+            std.safety.assert(ref.refcount() == 1);
             return ref;
         }
     }
@@ -75,6 +75,6 @@ pub fn createReferenceCopy(ref: *Reference) *Reference {
     // Copy from the outer reference too; init must not nest reference containers.
     var outer = Zval.raw.init(.reference, ref);
     const copy = Reference.init(.mixed, &outer);
-    std.debug.assert(!Zval.raw.is(copy.val(), .reference));
+    std.safety.assert(!Zval.raw.is(copy.val(), .reference));
     return copy;
 }
