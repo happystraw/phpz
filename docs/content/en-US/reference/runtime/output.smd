@@ -14,9 +14,32 @@ pub fn hello() void {
 }
 ```
 
-`phpz.printf` calls `php_printf` and writes through PHP's output layer. Use `std.debug.print` for native debugging. It cannot set a PHP return value or write through the PHP output layer.
+`phpz.printf` calls `php_printf` to send formatted text through PHP's output layer. Pass a NUL-terminated string to `%s`. Both `%s` and `%.*s` stop at the first NUL. Use `std.debug.print` for native debugging.
 
-Format arguments follow C printf conventions. Pass a NUL-terminated string to `%s`. For binary data, return the bytes with `ctx.ret(.string, bytes)`.
+# [Writing bytes]($heading.id('write-bytes'))
+
+```=html
+<span class="release-badge">Next release</span>
+```
+
+`phpz.output.write(bytes)` accepts a `[]const u8` and passes its length to `php_output_write`. It preserves embedded NULs and arbitrary bytes. The result counts input bytes accepted by PHP before output handlers transform the data.
+
+```zig
+pub fn writeOutput(bytes: []const u8) usize {
+    return phpz.output.write(bytes);
+}
+```
+
+With the example extension loaded, capture the output with `ob_start()` during an active PHP request.
+
+```php
+ob_start();
+$written = MyPHPExt\Test\writeOutput("A\0B");
+$bytes = ob_get_clean();
+var_dump($written, bin2hex($bytes)); // int(3), string(6) "410042"
+```
+
+PHP propagates output handler exceptions when you return. If Zig code continues after the write, call `try phpz.exception.check()` first. Bailouts propagate to the caller's [cleanup boundary]($link.page('advanced/bailout')). To return bytes as a PHP string, use `ctx.ret(.string, bytes)`.
 
 # [Extension information]($heading.id('extension-information'))
 

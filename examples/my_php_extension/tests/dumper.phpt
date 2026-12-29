@@ -14,6 +14,43 @@ MyPHPExt\Dumper::dump(
     MyPHPExt\Role::Admin,
 );
 
+enum BinaryValue: string {
+    case Example = "A\0B";
+}
+
+$object = new class {};
+$properties = (object) ["x\0y" => "A\0B"];
+ob_start();
+MyPHPExt\Dumper::dump(["p\0q" => "A\0B"], BinaryValue::Example, $object, $properties);
+$actual = ob_get_clean();
+$expected = "array(1) {\n  [\"p\0q\"] =>\n  string(3) \"A\0B\"\n}\n"
+    . "enum BinaryValue { Example = \"A\0B\" }\n"
+    . "class " . get_class($object) . "#" . spl_object_id($object) . " (0) {\n}\n"
+    . "class stdClass#" . spl_object_id($properties) . " (1) {\n  public \$x\0y =>\n  string(3) \"A\0B\"\n}\n";
+if ($actual !== $expected) {
+    echo "Unexpected dump: ", bin2hex($actual), "\n";
+}
+
+$object = (object) ['value' => str_repeat("A\0B", 20)];
+ob_start();
+ob_start(static function ($chunk) use ($object) {
+    if (str_contains($chunk, 'string(')) $object->value = 'changed';
+    return $chunk;
+}, 1);
+MyPHPExt\Dumper::dump($object);
+ob_end_flush();
+var_dump(str_contains(ob_get_clean(), str_repeat("A\0B", 20)), $object->value);
+
+ob_start();
+ob_start(static function () { throw new LogicException('output stopped'); }, 1);
+try {
+    MyPHPExt\Dumper::dump("A\0B", "unreachable");
+} catch (LogicException $e) {
+    $message = $e->getMessage();
+}
+ob_end_flush();
+$partial = ob_get_clean();
+var_dump($message, str_contains($partial, 'unreachable'));
 ?>
 --EXPECTF--
 int(1)
@@ -46,3 +83,7 @@ class MyPHPExt\User#%d (5) {
   enum MyPHPExt\Status { Active = 1 }
 }
 enum MyPHPExt\Role { Admin = "admin" }
+bool(true)
+string(7) "changed"
+string(14) "output stopped"
+bool(false)

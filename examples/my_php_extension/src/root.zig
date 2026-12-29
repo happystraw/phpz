@@ -79,6 +79,7 @@ comptime {
         .@"MyPHPExt\\Test\\decodeJson" = json_tests.decodeJson,
         .@"MyPHPExt\\Test\\exportValue" = json_tests.exportValue,
         .@"MyPHPExt\\Test\\dumpValue" = json_tests.dumpValue,
+        .@"MyPHPExt\\Test\\writeOutput" = phpz.output.write,
         .@"MyPHPExt\\Test\\checkJsonOptions" = json_tests.checkJsonOptions,
         .@"MyPHPExt\\Test\\checkSerializationOptions" = serialization_api.checkSerializationOptions,
         .@"MyPHPExt\\Test\\serializeValue" = serialization_api.serializeValue,
