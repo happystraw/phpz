@@ -138,6 +138,36 @@ Unavailable counters display as `n/a`. Neither metric affects timing verdicts.
 JSON stores the memory samples and medians under each case's `memory` key.
 Replay only uses saved memory data and skips this table for older reports.
 
+### Optional sustained runs and allocation profiling
+
+After a successful build and check, run a single worker on the same CPU
+and PHP binary. From the repository root, repeat with `impl=c` for the reference.
+
+```sh
+BENCH_CPU=4 benchmark/run.sh --compare=c,phpz --check
+impl=zig
+taskset -c 4 php -n -d extension="$PWD/benchmark/.build/modules/bench_$impl.so" \
+    benchmark/run.php --worker "$impl" callback/factory soak 10000
+```
+
+The worker warms up for one batch and times 1,000 more in one request.
+The last argument sets operations per batch (default 10,000). Choose a batch
+long enough to amortize two clock reads. The nearest-rank p50, p95 and p99
+describe **batch averages** in ns/op. Individual slow calls can be hidden.
+Zend usage and current RSS are sampled after warmup and every 100 batches,
+outside timing. Look for sustained growth after initial page faults. RSS
+includes native memory and allocator slack. Neither series counts allocations.
+
+For allocation counts, replace `soak 10000` with a numeric iteration count
+and run the PHP command under Valgrind separately from timing. Compare
+1,000 and 2,000 iterations of `pipeline`. Including the 20% warmup this adds
+1,200 operations. Divide the difference in heap allocation counts by 1,200.
+With Zend MM enabled, Valgrind sees system allocations including any arena
+growth. With `USE_ZEND_ALLOC=0`, it also sees individual PHP allocations
+under a different allocator. Use Callgrind call counts for `_emalloc*` and
+`_erealloc*` with Zend MM enabled to identify the actual allocation sites.
+Inlined calls may be absent. Keep these diagnostics separate from paired results.
+
 ### Saved reports and regressions
 
 `--report=FILE` reads a JSON report without rebuilding or timing. It reuses
@@ -178,15 +208,22 @@ versions and optimization flags.
 
 ## Workloads
 
-The original 18 case names remain stable for saved reports. Seven additional
-cases isolate operations previously covered only as part of a larger workload.
+The 25 cases in the published results retain their names and expressions.
+Adding handlers can change code layout and timings even for unchanged loops.
+For runtime comparisons, build both revisions with the same benchmark sources.
 
 | Case | What the measurement includes |
 |---|---|
 | `call` | Empty internal call and PHP loop overhead. Use as a reference for short calls. |
 | `callback` | Resolve and invoke a pre-created closure once. PHPZ uses `Callable.callAssumeExclusive()`. |
+| `callback/factory` | Resolve a function name, call PHP, create a standard internal object, write its property, return the object through the extension, read and release it. Both callback cases resolve on each call. |
 | `method` | Dispatch a method on an existing object and read a typed PHP property. Object construction and native backing fields are outside this test. |
+| `method/empty`, `method/update` | Dispatch an empty method, or call a PHP helper that writes and reads a typed property through two methods on a reused instance. |
+| `error/value` | Call a PHP helper that requests a negative list size and catches the resulting ValueError. Checks the exception class, not message text. |
 | `args/omitted`, `args/null`, `args/int` | Parse four required arguments and vary the fifth. Omission and null yield the same checksum through different call shapes. |
+| `args/weak` | Repeat the five-argument checksum with two numeric strings and weak typing. All other expressions use strict typing. |
+| `args/variadic` | Count integers in eight mixed positional arguments without building a PHP array. |
+| `string/join` | Copy two borrowed strings, including an embedded NUL, into a new string and release it. |
 | `array/identity` | Return the shared 1,024-element input array unchanged and release the return value. |
 | `array/cow` | Copy the same list, replace index 0 and release the result. C and PHPZ explicitly duplicate it. PHPX separates it on write. |
 | `build/16`, `build/1024` | Construct and release a packed list. C and PHPZ use packed builders. PHPX appends to a pre-sized array. |
@@ -204,6 +241,9 @@ Treat each row as one workload. Comparing different rows by subtracting their
 medians can confound input layout, call overhead and allocation costs. The suite
 compares the same public behavior for each implementation. PHPZ-only options
 such as the TSRM cache fast path would need a separate build comparison.
+The checks cover the listed inputs. PHPX uses explicit scalar conversions
+and can accept numeric strings even from a strict caller. Use C and PHPZ
+to investigate strict type rejection.
 
 ## Measurement
 
@@ -238,7 +278,7 @@ timing or memory loops. The same check runs before each live benchmark.
 To regenerate the shared PHP arginfo after changing `zig/bench_zig.stub.php`, run
 `php tools/php/gen_stub.php benchmark/zig/bench_zig.stub.php` from the repository root.
 
-## Benchmark results
+## Benchmark results (original 25 workloads)
 
 PHPZ was faster than C in 11 of 25 workloads and slower in 6. The other 8 showed no clear difference.
 

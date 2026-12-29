@@ -1,7 +1,11 @@
 /* This is a generated file, edit bench_zig.stub.php instead.
- * Stub hash: 70c08f784e55361162a082ad4453ce26ea434e06 */
+ * Stub hash: 085ef3b10e601ba27e05dc5212d102f337ad28bf */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_bench_call, 0, 0, IS_VOID, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_bench_count_ints, 0, 0, IS_LONG, 0)
+	ZEND_ARG_VARIADIC_TYPE_INFO(0, values, IS_MIXED, 0)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_bench_args, 0, 4, IS_LONG, 0)
@@ -51,10 +55,22 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_bench_length, 0, 1, IS_LONG, 0)
 	ZEND_ARG_TYPE_INFO(0, text, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_bench_join, 0, 2, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, left, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, right, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_BenchPoint_noop arginfo_bench_call
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_BenchPoint_write, 0, 1, IS_VOID, 0)
+	ZEND_ARG_TYPE_INFO(0, value, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_BenchPoint_read, 0, 0, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
 ZEND_FUNCTION(bench_call);
+ZEND_FUNCTION(bench_count_ints);
 ZEND_FUNCTION(bench_args);
 ZEND_FUNCTION(bench_sum);
 ZEND_FUNCTION(bench_build);
@@ -65,10 +81,14 @@ ZEND_FUNCTION(bench_cow);
 ZEND_FUNCTION(bench_split);
 ZEND_FUNCTION(bench_upper);
 ZEND_FUNCTION(bench_length);
+ZEND_FUNCTION(bench_join);
+ZEND_METHOD(BenchPoint, noop);
+ZEND_METHOD(BenchPoint, write);
 ZEND_METHOD(BenchPoint, read);
 
 static const zend_function_entry ext_functions[] = {
 	ZEND_FE(bench_call, arginfo_bench_call)
+	ZEND_FE(bench_count_ints, arginfo_bench_count_ints)
 	ZEND_FE(bench_args, arginfo_bench_args)
 	ZEND_FE(bench_sum, arginfo_bench_sum)
 	ZEND_FE(bench_build, arginfo_bench_build)
@@ -79,10 +99,13 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(bench_split, arginfo_bench_split)
 	ZEND_FE(bench_upper, arginfo_bench_upper)
 	ZEND_FE(bench_length, arginfo_bench_length)
+	ZEND_FE(bench_join, arginfo_bench_join)
 	ZEND_FE_END
 };
 
 static const zend_function_entry class_BenchPoint_methods[] = {
+	ZEND_ME(BenchPoint, noop, arginfo_class_BenchPoint_noop, ZEND_ACC_PUBLIC)
+	ZEND_ME(BenchPoint, write, arginfo_class_BenchPoint_write, ZEND_ACC_PUBLIC)
 	ZEND_ME(BenchPoint, read, arginfo_class_BenchPoint_read, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };

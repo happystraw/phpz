@@ -9,6 +9,15 @@ PHPX_FUNCTION(bench_call)
     return nullptr;
 }
 
+PHPX_FUNCTION(bench_count_ints)
+{
+    Int count = 0;
+    for (size_t i = 0; i < args.count(); ++i) {
+        count += args[i].isInt();
+    }
+    return count;
+}
+
 PHPX_FUNCTION(bench_args)
 {
     const auto optional = args[4];
@@ -83,6 +92,22 @@ PHPX_FUNCTION(bench_upper)
 PHPX_FUNCTION(bench_length)
 {
     return static_cast<Int>(String(args[0]).length());
+}
+
+PHPX_FUNCTION(bench_join)
+{
+    return php::concat(args[0], args[1]);
+}
+
+PHPX_METHOD(BenchPoint, noop)
+{
+    return nullptr;
+}
+
+PHPX_METHOD(BenchPoint, write)
+{
+    _this.set("value", args[0].toInt());
+    return nullptr;
 }
 
 PHPX_METHOD(BenchPoint, read)

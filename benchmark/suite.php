@@ -2,6 +2,29 @@
 
 declare(strict_types=1);
 
+function makePoint(int $value): BenchPoint
+{
+    $point = new BenchPoint();
+    $point->write($value);
+    return $point;
+}
+
+function updatePoint(BenchPoint $point): int
+{
+    $point->write(42);
+    return $point->read();
+}
+
+function invalidSize(): bool
+{
+    try {
+        bench_build(-1);
+    } catch (ValueError) {
+        return true;
+    }
+    return false;
+}
+
 function pipeline(string $record): int
 {
     $length = 0;
@@ -19,6 +42,7 @@ final readonly class BenchmarkCase
         public string $expression,
         private mixed $expected,
         private ?Closure $setup = null,
+        public bool $strict = true,
     ) {}
 
     public function input(): mixed
@@ -46,6 +70,21 @@ function benchmarkCases(): array
 {
     $cases = [
         'call' => new BenchmarkCase('Call an empty internal function', 'bench_call()', null),
+        'method/empty' => new BenchmarkCase(
+            'Call an empty method on a reused instance', '$input->noop()', null,
+            static fn () => new BenchPoint(),
+        ),
+        'method/update' => new BenchmarkCase(
+            'Write and read a typed property through methods', 'updatePoint($input)', 42,
+            static fn () => new BenchPoint(),
+        ),
+        'callback/factory' => new BenchmarkCase(
+            'Resolve a named callback, create, populate, return and read a point',
+            'bench_invoke("makePoint", 42)->read()', 42,
+        ),
+        'error/value' => new BenchmarkCase(
+            'Reject an invalid list size and catch ValueError', 'invalidSize()', true,
+        ),
         'callback' => new BenchmarkCase(
             'Resolve and invoke a pre-created PHP closure', 'bench_invoke($input, 41)', 42,
             static fn () => static fn (int $n): int => $n + 1,
@@ -66,6 +105,14 @@ function benchmarkCases(): array
         ),
         'args/int' => new BenchmarkCase(
             'Parse five arguments with an optional integer', 'bench_args(7, "abc", 0.25, true, 91)', 111,
+        ),
+        'args/weak' => new BenchmarkCase(
+            'Coerce numeric strings to the two integer arguments',
+            'bench_args("7", "abc", 0.25, true, "91")', 111, strict: false,
+        ),
+        'args/variadic' => new BenchmarkCase(
+            'Count integers in eight mixed positional arguments',
+            'bench_count_ints(1, "2", null, 4, true, 6.0, 7, false)', 3,
         ),
     ];
 
@@ -155,6 +202,11 @@ function benchmarkCases(): array
             static fn () => str_repeat('abcdefgh', $size / 8),
         );
     }
+    $cases['string/join'] = new BenchmarkCase(
+        'Join a binary prefix and a 256-byte payload into an owned string',
+        'bench_join("id\\0", $input)', static fn () => "id\0" . str_repeat('x', 256),
+        static fn () => str_repeat('x', 256),
+    );
     $record = static fn () => implode(',', array_fill(0, 64, 'field'));
     $cases['string/split/64'] = new BenchmarkCase(
         'Split the pipeline record into 64 fields', 'bench_split($input)',

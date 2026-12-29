@@ -10,6 +10,23 @@ PHP_FUNCTION(bench_call)
     ZEND_PARSE_PARAMETERS_NONE();
 }
 
+PHP_FUNCTION(bench_count_ints)
+{
+    zval *values;
+    uint32_t size;
+    ZEND_PARSE_PARAMETERS_START(0, -1)
+        Z_PARAM_VARIADIC('*', values, size)
+    ZEND_PARSE_PARAMETERS_END();
+
+    zend_long count = 0;
+    for (uint32_t i = 0; i < size; ++i) {
+        zval *value = &values[i];
+        ZVAL_DEREF(value);
+        count += Z_TYPE_P(value) == IS_LONG;
+    }
+    RETURN_LONG(count);
+}
+
 PHP_FUNCTION(bench_args)
 {
     zend_long number, optional = 0;
@@ -170,6 +187,32 @@ PHP_FUNCTION(bench_length)
         Z_PARAM_STR(text)
     ZEND_PARSE_PARAMETERS_END();
     RETURN_LONG(ZSTR_LEN(text));
+}
+
+PHP_FUNCTION(bench_join)
+{
+    zend_string *left, *right;
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_STR(left)
+        Z_PARAM_STR(right)
+    ZEND_PARSE_PARAMETERS_END();
+
+    RETURN_STR(zend_string_concat2(ZSTR_VAL(left), ZSTR_LEN(left), ZSTR_VAL(right), ZSTR_LEN(right)));
+}
+
+PHP_METHOD(BenchPoint, noop)
+{
+    ZEND_PARSE_PARAMETERS_NONE();
+}
+
+PHP_METHOD(BenchPoint, write)
+{
+    zend_long value;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_LONG(value)
+    ZEND_PARSE_PARAMETERS_END();
+
+    zend_update_property_long(point_class, Z_OBJ_P(ZEND_THIS), "value", sizeof("value") - 1, value);
 }
 
 PHP_METHOD(BenchPoint, read)

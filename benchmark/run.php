@@ -20,7 +20,8 @@ function worker(array $args): void
     if ($case === '--check') {
         foreach ($cases as $name => $definition) {
             $input = $definition->input();
-            $actual = eval("declare(strict_types=1); return $definition->expression;");
+            $strict = (int) $definition->strict;
+            $actual = eval("declare(strict_types=$strict); return $definition->expression;");
             if ($actual !== $definition->expected()) {
                 throw new RuntimeException("$name returned an unexpected result");
             }
@@ -29,12 +30,18 @@ function worker(array $args): void
         return;
     }
 
-    $expression = $cases[$case]->expression;
-    $input = $cases[$case]->input();
+    $definition = $cases[$case];
+    $strict = (int) $definition->strict;
+    $input = $definition->input();
     // Expressions are fixed in suite.php. Each iteration uses a direct call.
-    $loop = eval('declare(strict_types=1); return static function (int $iterations, mixed $input): void {
-        for ($i = 0; $i < $iterations; $i++) { ' . $expression . '; }
+    $loop = eval('declare(strict_types=' . $strict . '); return static function (int $iterations, mixed $input): void {
+        for ($i = 0; $i < $iterations; $i++) { ' . $definition->expression . '; }
     };');
+    if ($count === 'soak') {
+        $batch = integerOption(['batch' => $args[3] ?? null], 'batch', 10_000, 1, 10_000_000);
+        soak($loop, $input, $batch);
+        return;
+    }
     if ($count === 'memory') {
         $loop(MEMORY_WARMUP, $input);
         memory_reset_peak_usage();
@@ -42,9 +49,7 @@ function worker(array $args): void
         $loop(1, $input);
         $peak = $before > 0 ? memory_get_peak_usage(false) - $before : null;
         // ru_maxrss can include the driver's RSS at fork. VmHWM starts at exec.
-        $status = @file_get_contents('/proc/self/status');
-        $rss = $status !== false && preg_match('/^VmHWM:\s+(\d+)\s+kB$/m', $status, $matches)
-            ? (int) $matches[1] : null;
+        $rss = processMemoryKiB('VmHWM');
         echo json_encode(['zend_peak_delta_bytes' => $peak, 'peak_rss_kib' => $rss], JSON_THROW_ON_ERROR);
         return;
     }
@@ -55,6 +60,46 @@ function worker(array $args): void
     $start = hrtime(true);
     $loop($iterations, $input);
     echo json_encode(['elapsed_ns' => hrtime(true) - $start], JSON_THROW_ON_ERROR);
+}
+
+function processMemoryKiB(string $field): ?int
+{
+    $status = @file_get_contents('/proc/self/status');
+    return $status !== false && preg_match("/^$field:\\s+(\\d+)\\s+kB$/m", $status, $matches)
+        ? (int) $matches[1] : null;
+}
+
+function soak(Closure $loop, mixed $input, int $batch): void
+{
+    // Allocate the sample storage before measuring retained memory.
+    $times = array_fill(0, 1000, 0);
+    $usage = array_fill(0, 11, 0);
+    $rss = array_fill(0, 11, null);
+    $loop($batch, $input);
+    $rss[0] = processMemoryKiB('VmRSS');
+    $usage[0] = memory_get_usage() ?: null;
+    for ($i = 0; $i < 1000; ++$i) {
+        $start = hrtime(true);
+        $loop($batch, $input);
+        $times[$i] = hrtime(true) - $start;
+        if (($i + 1) % 100 === 0) {
+            $index = intdiv($i + 1, 100);
+            $rss[$index] = processMemoryKiB('VmRSS');
+            $usage[$index] = memory_get_usage() ?: null;
+        }
+    }
+    sort($times, SORT_NUMERIC);
+    echo json_encode([
+        'batch_size' => $batch,
+        'batches' => count($times),
+        'batch_mean_ns_per_op' => [
+            'p50' => $times[499] / $batch,
+            'p95' => $times[949] / $batch,
+            'p99' => $times[989] / $batch,
+        ],
+        'zend_used_bytes_every_100_batches' => $usage,
+        'rss_kib_every_100_batches' => $rss,
+    ], JSON_THROW_ON_ERROR), PHP_EOL;
 }
 
 function sample(string $directory, string $implementation, string $case, int|string $iterations): array

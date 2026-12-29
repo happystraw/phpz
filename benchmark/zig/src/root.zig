@@ -5,6 +5,7 @@ const extension = @import("extension_info");
 comptime {
     phpz.namedFunctions(.{
         .bench_call = benchCall,
+        .bench_count_ints = benchCountInts,
         .bench_args = benchArgs,
         .bench_sum = benchSum,
         .bench_build = benchBuild,
@@ -15,6 +16,7 @@ comptime {
         .bench_split = benchSplit,
         .bench_upper = benchUpper,
         .bench_length = benchLength,
+        .bench_join = benchJoin,
     });
     phpz.module(.{
         .name = extension.name,
@@ -24,6 +26,15 @@ comptime {
 }
 
 fn benchCall() void {}
+
+fn benchCountInts(values: phpz.Variadic) !i64 {
+    try values.check(.positional_only);
+    var count: i64 = 0;
+    for (values.positional) |*value| {
+        count += @intFromBool(phpz.Zval.raw.is(deref(value), .int));
+    }
+    return count;
+}
 
 fn benchArgs(number: i64, text: []const u8, decimal: f64, flag: bool, optional: ?phpz.Nullable(i64)) i64 {
     const base = number ^ @as(i64, @intCast(text.len)) ^ (if (decimal > 0) @as(i64, 16) else 0) ^
@@ -105,7 +116,17 @@ fn benchLength(text: []const u8) i64 {
     return @intCast(text.len);
 }
 
+fn benchJoin(left: []const u8, right: []const u8) *phpz.zend.String {
+    return .concat(left, right);
+}
+
 const Point = phpz.Class("BenchPoint", struct {
+    pub fn noop() void {}
+
+    pub fn write(ctx: phpz.Ctx, value: i64) !void {
+        try ctx.call.this().?.setProperty(.int, "value", value);
+    }
+
     pub fn read(ctx: phpz.Ctx) !i64 {
         var scratch = phpz.Zval.raw.undef;
         defer phpz.Zval.raw.release(&scratch);
