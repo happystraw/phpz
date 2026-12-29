@@ -1,5 +1,5 @@
 /* This is a generated file, edit my_php_extension.stub.php instead.
- * Stub hash: 3bd4b4ea82029f2c5098114798065a419ac08a77 */
+ * Stub hash: 5e4dda4b0ddec8b95d28dd2e9d42fdd111a1fbf4 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -59,6 +59,10 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_MyPHPExt_Test_dumpValue, 0, 1, IS_VOID, 0)
 	ZEND_ARG_TYPE_INFO(0, value, IS_MIXED, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_MyPHPExt_Test_writeOutput, 0, 1, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, bytes, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
 #define arginfo_MyPHPExt_Test_checkJsonOptions arginfo_hello
@@ -662,6 +666,7 @@ ZEND_FUNCTION(MyPHPExt_Test_encodeJson);
 ZEND_FUNCTION(MyPHPExt_Test_decodeJson);
 ZEND_FUNCTION(MyPHPExt_Test_exportValue);
 ZEND_FUNCTION(MyPHPExt_Test_dumpValue);
+ZEND_FUNCTION(MyPHPExt_Test_writeOutput);
 ZEND_FUNCTION(MyPHPExt_Test_checkJsonOptions);
 ZEND_FUNCTION(MyPHPExt_Test_checkStreams);
 ZEND_FUNCTION(MyPHPExt_Test_checkSocketOptions);
@@ -872,6 +877,11 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "dumpValue"), zif_MyPHPExt_Test_dumpValue, arginfo_MyPHPExt_Test_dumpValue, 0, NULL, NULL)
 #else
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "dumpValue"), zif_MyPHPExt_Test_dumpValue, arginfo_MyPHPExt_Test_dumpValue, 0)
+#endif
+#if (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "writeOutput"), zif_MyPHPExt_Test_writeOutput, arginfo_MyPHPExt_Test_writeOutput, 0, NULL, NULL)
+#else
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "writeOutput"), zif_MyPHPExt_Test_writeOutput, arginfo_MyPHPExt_Test_writeOutput, 0)
 #endif
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "checkJsonOptions"), zif_MyPHPExt_Test_checkJsonOptions, arginfo_MyPHPExt_Test_checkJsonOptions, 0, NULL, NULL)

@@ -191,6 +191,7 @@ namespace MyPHPExt\Test {
     function decodeJson(string $input, bool $associative = false): mixed {}
     function exportValue(mixed $value): string {}
     function dumpValue(mixed $value): void {}
+    function writeOutput(string $bytes): int {}
     function checkJsonOptions(): void {}
     function checkStreams(): void {}
     /** @param resource $stream */

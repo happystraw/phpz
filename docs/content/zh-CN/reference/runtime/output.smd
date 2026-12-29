@@ -14,9 +14,32 @@ pub fn hello() void {
 }
 ```
 
-`phpz.printf` 调用 `php_printf`，进入 PHP 的输出路径。日志调试使用的 `std.debug.print` 与它不同，不能用来替代 PHP 返回值或面向调用者的输出。
+`phpz.printf` 调用 `php_printf`，将格式化文本写入 PHP 输出。传给 `%s` 的字符串需要以 NUL 结尾。`%s` 和 `%.*s` 遇到第一个 NUL 都会停止输出。原生调试日志可以使用 `std.debug.print`。
 
-格式参数使用 C printf 约定。不要直接把非零终止的任意 slice 指针交给 `%s`。二进制内容优先通过 `ctx.ret(.string, bytes)` 返回。
+# [按字节输出]($heading.id('write-bytes'))
+
+```=html
+<span class="release-badge">下一版本</span>
+```
+
+`phpz.output.write(bytes)` 接收 `[]const u8`，将切片长度传给 `php_output_write`，保留中间的 NUL 和任意二进制内容。返回值表示 PHP 接收的输入字节数，在输出处理器转换数据之前计算。
+
+```zig
+pub fn writeOutput(bytes: []const u8) usize {
+    return phpz.output.write(bytes);
+}
+```
+
+加载示例扩展后，可以在当前 PHP 请求中用 `ob_start()` 捕获输出。
+
+```php
+ob_start();
+$written = MyPHPExt\Test\writeOutput("A\0B");
+$bytes = ob_get_clean();
+var_dump($written, bin2hex($bytes)); // int(3), string(6) "410042"
+```
+
+直接返回 PHP 时，Zend 会传播输出处理器抛出的异常。如果写入后还要执行 Zig 代码，先调用 `try phpz.exception.check()`。Bailout 会传播到调用方的[清理边界]($link.page('advanced/bailout'))。如果要把字节作为 PHP 字符串返回给调用者，使用 `ctx.ret(.string, bytes)`。
 
 # [扩展信息]($heading.id('extension-information'))
 

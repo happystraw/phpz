@@ -14,6 +14,7 @@ pub const tsrm = @import("tsrm.zig");
 pub const closure = @import("closure.zig");
 pub const serialization = @import("serialization.zig");
 pub const json = @import("json.zig");
+pub const output = @import("output.zig");
 pub const variable = @import("variable.zig");
 
 pub const heap = @import("heap.zig");
@@ -144,6 +145,7 @@ test {
     _ = @import("closure.zig");
     _ = @import("serialization.zig");
     _ = @import("json.zig");
+    _ = @import("output.zig");
     _ = @import("variable.zig");
     _ = @import("errors.zig");
     _ = @import("exception.zig");
