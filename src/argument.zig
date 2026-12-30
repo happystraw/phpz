@@ -521,9 +521,15 @@ pub inline fn extractValue(
         },
         inline else => |s| {
             const tag: ExpectArgKind = spec;
-            if (comptime s.nullable) if (Zval.raw.is(zv, .null)) return if (comptime spec.isZval()) Zval.from(zv) else .null;
             if (!Zval.raw.is(zv, comptime tag.toZvalKind())) {
-                try coerce(tag, identifier, zv, comptime ExpectArgKind.expectedType(tag, s.nullable));
+                @branchHint(.unlikely);
+                if (comptime s.nullable) if (Zval.raw.is(zv, .null)) return if (comptime spec.isZval()) Zval.from(zv) else .null;
+                // Only these conversions produce a native value before updating the slot.
+                const mode: std.builtin.CallModifier = comptime switch (tag) {
+                    .int, .float, .bool => .always_inline,
+                    else => .never_inline,
+                };
+                try @call(mode, coerce, .{ tag, identifier, zv, comptime ExpectArgKind.expectedType(tag, s.nullable) });
             }
             if (comptime spec.isZval()) return Zval.from(zv);
             const raw = try extractTypedValue(identifier, zv, spec);
@@ -533,9 +539,7 @@ pub inline fn extractValue(
 }
 
 /// Apply ZPP's slow path to a by-value argument slot owned by the call frame.
-/// Keep conversion logic out of line to avoid expanding argument parsing's fast path.
-noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.zval, expected: c.zend_expected_type) exception.Error!void {
-    @branchHint(.cold);
+fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.zval, expected: c.zend_expected_type) exception.Error!void {
     const arg_num = switch (identifier) {
         .position => |position| position,
         .name => blk: {
@@ -548,10 +552,15 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
         .int => {
             var value: c.zend_long = undefined;
             if (!c.zend_parse_arg_long_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
-            if (zv.u1.v.type_flags != 0) Zval.raw.release(zv);
+            c.i_zval_ptr_dtor(zv);
             Zval.raw.set(zv, .int, value);
         },
         .float => {
+            // Zend accepts int for float even under strict_types.
+            if (Zval.raw.is(zv, .int)) {
+                Zval.raw.set(zv, .float, @floatFromInt(Zval.raw.asUnchecked(zv, .int)));
+                return;
+            }
             var value: f64 = undefined;
             if (comptime c.PHP_VERSION_ID >= 80600) {
                 value = c.zend_parse_arg_double_slow(zv, arg_num);
@@ -559,7 +568,7 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
             } else {
                 if (!c.zend_parse_arg_double_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
             }
-            if (zv.u1.v.type_flags != 0) Zval.raw.release(zv);
+            c.i_zval_ptr_dtor(zv);
             Zval.raw.set(zv, .float, value);
         },
         .bool => {
@@ -571,7 +580,7 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
             } else {
                 if (!c.zend_parse_arg_bool_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
             }
-            if (zv.u1.v.type_flags != 0) Zval.raw.release(zv);
+            c.i_zval_ptr_dtor(zv);
             Zval.raw.set(zv, .bool, value);
         },
         // Converts the slot in place, like Z_PARAM_STR.
@@ -579,7 +588,7 @@ noinline fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.
             if (comptime c.PHP_VERSION_ID >= 80600) {
                 if (c.zend_parse_arg_str_slow(zv, arg_num) == null) return identifier.expectedTypeError(expected, zv);
             } else {
-                var value: [*c]c.zend_string = null;
+                var value: [*c]c.zend_string = undefined;
                 if (!c.zend_parse_arg_str_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
             }
         },
