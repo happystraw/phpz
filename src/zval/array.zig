@@ -31,7 +31,7 @@ pub const Array = opaque {
     ///
     /// Ownership: borrowed wrapper; no refcount change.
     pub fn from(zv: *c.zval) FromError!*Array {
-        if (Zval.raw.getType(zv) != c.IS_ARRAY) return error.TypeMismatch;
+        if (!Zval.raw.is(zv, .array)) return error.TypeMismatch;
         if (zv.value.arr == null) return error.NullPointer;
         return fromUnchecked(zv);
     }

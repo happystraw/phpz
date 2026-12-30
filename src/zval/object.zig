@@ -84,7 +84,7 @@ pub const Object = opaque {
     ///
     /// Ownership: borrowed wrapper; no refcount change.
     pub fn from(zv: *c.zval) FromError!*Object {
-        if (Zval.raw.getType(zv) != c.IS_OBJECT) return error.TypeMismatch;
+        if (!Zval.raw.is(zv, .object)) return error.TypeMismatch;
         if (zv.value.obj == null) return error.NullPointer;
         return fromUnchecked(zv);
     }
