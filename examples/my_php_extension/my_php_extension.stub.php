@@ -309,6 +309,8 @@ namespace MyPHPExt\Test {
 
     function invokeTyped(string $type, callable $target, int $value = 42): mixed {}
 
+    function invokeImported(string $operation, string $input = ""): mixed {}
+
     function makeHandlerClosure(): \Closure {}
 
     function makeFnClosure(string $kind = "sum"): \Closure {}

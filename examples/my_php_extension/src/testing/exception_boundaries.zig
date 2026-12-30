@@ -52,6 +52,23 @@ fn invoke(frame: *phpz.CallFrame, api: []const u8, value: *phpz.Zval) !void {
         return;
     }
     if (std.mem.eql(u8, api, "none")) return phpz.exception.check();
+    if (std.mem.eql(u8, api, "imports.function")) {
+        const target = phpz.imports.function("phpz_exit_target", fn ([]const u8) void);
+        return target(.{"temporary"});
+    }
+    if (std.mem.eql(u8, api, "imports.Class.method")) {
+        const target = phpz.imports.Class("Target").method(.static, "run", fn () void);
+        return target(.{});
+    }
+    if (std.mem.eql(u8, api, "imports.Class")) {
+        const obj = try phpz.imports.Class("Target").new(.{"temporary"});
+        obj.release();
+        return;
+    }
+    if (std.mem.eql(u8, api, "imports.Class.constant")) {
+        _ = try phpz.imports.Class("Target").constant("VALUE", i64)();
+        return;
+    }
     if (std.mem.eql(u8, api, "eval")) return phpz.eval(try value.as(.string), null, "exit test");
     if (std.mem.eql(u8, api, "tryEval")) return phpz.tryEval(try value.as(.string), null, "exit test");
     if (std.mem.eql(u8, api, "callable") or std.mem.eql(u8, api, "function") or std.mem.eql(u8, api, "tryCallAs")) {
