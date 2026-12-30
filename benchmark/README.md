@@ -259,48 +259,52 @@ To regenerate the shared PHP arginfo after changing `zig/bench_zig.stub.php`, ru
 
 ## Benchmark results
 
-These historical results predate ext-php-rs support. To select the same three
-extensions, use `--compare=c,phpz,phpx`.
+Against C, PHPZ was faster in 10 workloads and slower in 10. The other 5 showed
+no clear difference. PHPZ was faster than both PHPX and ext-php-rs in all 25
+workloads.
 
-PHPZ was faster than C in 11 of 25 workloads and slower in 6. The other 8 showed no clear difference.
+[Benchmark source at `a131585`](https://github.com/happystraw/phpz/commit/a131585da31e9055fde1c4899c97bc1298c24432)
 
-Tested on 2026-12-29 with phpz [`47823b5`](https://github.com/happystraw/phpz/commit/47823b564bb6c18fe8266439d34101240151c0cf)
-on an Intel Core i5-10600 (logical CPU 4), Linux x86-64, PHP 8.5.14 NTS,
-GCC 16.2.1, Zig 0.17.0 and PHPX v2.9.8 with the release settings above.
+The tests ran on an Intel Core i5-10600 (logical CPU 4), Linux x86-64, PHP 8.5.14 NTS,
+GCC 16.2.1, Zig 0.17.0, PHPX v2.9.8, rustc 1.101.0 and ext-php-rs v0.17.4.
 OPcache and JIT were disabled.
 
-Each workload ran for 36 rounds with seed 7 and a 50 ms calibration target.
-Each of the six execution orders occurred six times. Times are medians in ns/op.
-A dash means the median paired ratio falls within [0.99, 1.01] or the 95%
-bootstrap confidence interval includes 1. The CLI and JSON report distinguish
-`close` from `inconclusive`.
+```sh
+BENCH_CPU=4 benchmark/run.sh --rounds=36 --target-ms=50 --seed=7 --threshold=1
+```
 
-⚡ Faster · — No clear difference · ⏳ Slower
+Each of the four execution orders occurred nine times per workload.
+Times are medians in ns/op. The last three columns show the median of the
+paired time ratios and the 95% bootstrap confidence interval. A dash means
+the median ratio falls within [0.99, 1.01] or the interval includes 1.
+Verdicts use unrounded values.
 
-| Workload | C | PHPZ (Zig) | PHPX (C++) | PHPZ / C (95% CI) | PHPZ vs C |
-|---|---:|---:|---:|---:|:---:|
-| `args/int` | 15.63 | 15.24 | 95.24 | 0.972 [0.964, 0.983] | ⚡ |
-| `args/null` | 14.17 | 14.10 | 95.45 | 1.002 [0.974, 1.026] | — |
-| `args/omitted` | 13.36 | 13.26 | 84.11 | 0.982 [0.969, 0.996] | ⚡ |
-| `array/cow` | 904.58 | 910.62 | 1001.77 | 1.004 [0.988, 1.012] | — |
-| `array/identity` | 8.66 | 8.97 | 25.29 | 1.038 [1.028, 1.065] | ⏳ |
-| `build/16` | 35.34 | 35.01 | 209.17 | 0.984 [0.959, 1.022] | — |
-| `build/1024` | 760.49 | 765.43 | 10269.61 | 1.006 [0.998, 1.016] | — |
-| `call` | 5.13 | 5.42 | 10.54 | 1.065 [1.051, 1.073] | ⏳ |
-| `callback` | 45.94 | 44.88 | 106.35 | 0.977 [0.966, 0.984] | ⚡ |
-| `lookup/hit` | 19.58 | 19.75 | 71.69 | 1.012 [0.988, 1.027] | — |
-| `lookup/miss` | 15.87 | 16.49 | 67.27 | 1.033 [1.022, 1.051] | ⏳ |
-| `lookup/numeric` | 20.72 | 22.10 | 73.89 | 1.051 [1.036, 1.078] | ⏳ |
-| `method` | 30.40 | 31.13 | 49.00 | 1.015 [1.004, 1.048] | ⏳ |
-| `pipeline` | 2977.00 | 2986.35 | 6981.74 | 1.005 [0.985, 1.014] | — |
-| `string/length` | 7.82 | 8.11 | 34.45 | 1.036 [1.023, 1.050] | ⏳ |
-| `string/split/64` | 796.12 | 785.80 | 856.90 | 0.9903 [0.978, 1.025] | — |
-| `string/upper/4k` | 192.46 | 191.45 | 229.78 | 0.987 [0.978, 0.998] | ⚡ |
-| `string/upper/16` | 19.21 | 18.97 | 48.84 | 0.988 [0.974, 1.009] | — |
-| `sum/holes/1024` | 587.27 | 286.99 | 2143.18 | 0.487 [0.484, 0.491] | ⚡ |
-| `sum/map/16` | 14.34 | 12.68 | 74.83 | 0.870 [0.865, 0.882] | ⚡ |
-| `sum/map/1024` | 495.38 | 309.24 | 2669.99 | 0.660 [0.628, 0.666] | ⚡ |
-| `sum/mixed/1024` | 905.20 | 374.71 | 2797.33 | 0.415 [0.410, 0.422] | ⚡ |
-| `sum/packed/16` | 15.10 | 13.48 | 77.52 | 0.895 [0.887, 0.904] | ⚡ |
-| `sum/packed/1024` | 461.37 | 273.25 | 2572.87 | 0.594 [0.588, 0.597] | ⚡ |
-| `sum/refs/1024` | 917.99 | 761.59 | 2963.17 | 0.834 [0.820, 0.838] | ⚡ |
+⚡ PHPZ faster · — No clear difference · ⏳ PHPZ slower
+
+| Workload | C | PHPZ (Zig) | PHPX (C++) | ext-php-rs (Rust) | PHPZ / C (95% CI) | PHPZ / PHPX (95% CI) | PHPZ / ext-php-rs (95% CI) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `args/int` | 16.21 | 15.71 | 100.74 | 56.96 | 0.973 [0.961, 0.994] ⚡ | 0.157 [0.154, 0.160] ⚡ | 0.276 [0.272, 0.280] ⚡ |
+| `args/null` | 15.17 | 15.37 | 104.52 | 65.34 | 1.018 [1.006, 1.031] ⏳ | 0.147 [0.145, 0.151] ⚡ | 0.238 [0.234, 0.240] ⚡ |
+| `args/omitted` | 14.13 | 14.52 | 91.11 | 49.02 | 1.019 [1.00043, 1.040] ⏳ | 0.161 [0.158, 0.165] ⚡ | 0.299 [0.293, 0.303] ⚡ |
+| `array/cow` | 945.68 | 951.78 | 1052.93 | 1029.70 | 1.002 [0.993, 1.013] — | 0.902 [0.891, 0.911] ⚡ | 0.917 [0.904, 0.936] ⚡ |
+| `array/identity` | 9.16 | 9.03 | 27.34 | 26.38 | 0.997 [0.985, 1.003] — | 0.336 [0.330, 0.340] ⚡ | 0.342 [0.337, 0.349] ⚡ |
+| `build/16` | 36.56 | 35.41 | 223.12 | 256.82 | 0.960 [0.951, 0.989] ⚡ | 0.159 [0.157, 0.161] ⚡ | 0.139 [0.137, 0.141] ⚡ |
+| `build/1024` | 809.78 | 822.33 | 10929.08 | 13699.36 | 1.011 [1.003, 1.023] ⏳ | 0.0754 [0.0746, 0.0760] ⚡ | 0.0597 [0.0591, 0.0606] ⚡ |
+| `call` | 5.37 | 5.67 | 10.95 | 17.30 | 1.052 [1.038, 1.061] ⏳ | 0.518 [0.512, 0.525] ⚡ | 0.325 [0.324, 0.327] ⚡ |
+| `callback` | 47.35 | 46.99 | 108.68 | 151.37 | 0.994 [0.985, 1.009] — | 0.433 [0.430, 0.438] ⚡ | 0.313 [0.307, 0.315] ⚡ |
+| `lookup/hit` | 19.86 | 20.01 | 72.88 | 61.32 | 1.011 [0.998, 1.023] — | 0.275 [0.273, 0.279] ⚡ | 0.327 [0.324, 0.331] ⚡ |
+| `lookup/miss` | 16.46 | 17.18 | 68.53 | 57.16 | 1.041 [1.029, 1.056] ⏳ | 0.252 [0.248, 0.253] ⚡ | 0.301 [0.297, 0.304] ⚡ |
+| `lookup/numeric` | 21.56 | 22.58 | 76.84 | 59.86 | 1.049 [1.042, 1.057] ⏳ | 0.294 [0.291, 0.296] ⚡ | 0.376 [0.372, 0.382] ⚡ |
+| `method` | 31.81 | 32.81 | 50.70 | 147.02 | 1.039 [1.021, 1.051] ⏳ | 0.647 [0.632, 0.659] ⚡ | 0.227 [0.220, 0.230] ⚡ |
+| `pipeline` | 3133.18 | 3171.85 | 7422.70 | 8140.83 | 1.015 [1.001, 1.036] ⏳ | 0.430 [0.422, 0.435] ⚡ | 0.389 [0.386, 0.394] ⚡ |
+| `string/length` | 8.07 | 8.50 | 36.45 | 27.98 | 1.042 [1.029, 1.055] ⏳ | 0.235 [0.229, 0.239] ⚡ | 0.304 [0.298, 0.309] ⚡ |
+| `string/split/64` | 857.16 | 847.42 | 914.60 | 1651.09 | 0.996 [0.974, 1.027] — | 0.933 [0.913, 0.947] ⚡ | 0.516 [0.505, 0.522] ⚡ |
+| `string/upper/4k` | 205.97 | 108.72 | 243.83 | 210.85 | 0.525 [0.517, 0.541] ⚡ | 0.447 [0.437, 0.451] ⚡ | 0.515 [0.508, 0.524] ⚡ |
+| `string/upper/16` | 19.94 | 20.45 | 51.28 | 56.21 | 1.018 [1.01005, 1.028] ⏳ | 0.401 [0.392, 0.404] ⚡ | 0.365 [0.362, 0.370] ⚡ |
+| `sum/holes/1024` | 601.71 | 388.82 | 2220.48 | 16522.84 | 0.636 [0.628, 0.653] ⚡ | 0.174 [0.173, 0.177] ⚡ | 0.0232 [0.0230, 0.0242] ⚡ |
+| `sum/map/16` | 15.31 | 14.13 | 78.36 | 612.91 | 0.924 [0.914, 0.935] ⚡ | 0.181 [0.179, 0.184] ⚡ | 0.0229 [0.0228, 0.0234] ⚡ |
+| `sum/map/1024` | 489.19 | 322.21 | 2714.94 | 36305.01 | 0.656 [0.653, 0.664] ⚡ | 0.118 [0.116, 0.120] ⚡ | 0.0089 [0.0088, 0.0090] ⚡ |
+| `sum/mixed/1024` | 899.41 | 435.86 | 2822.25 | 25957.88 | 0.482 [0.479, 0.489] ⚡ | 0.154 [0.153, 0.156] ⚡ | 0.0168 [0.0167, 0.0169] ⚡ |
+| `sum/packed/16` | 14.94 | 14.23 | 76.35 | 361.53 | 0.948 [0.942, 0.953] ⚡ | 0.186 [0.185, 0.187] ⚡ | 0.0393 [0.0391, 0.0396] ⚡ |
+| `sum/packed/1024` | 480.02 | 371.09 | 2673.92 | 21246.20 | 0.775 [0.768, 0.783] ⚡ | 0.139 [0.138, 0.140] ⚡ | 0.0176 [0.0174, 0.0177] ⚡ |
+| `sum/refs/1024` | 955.40 | 803.06 | 3095.99 | 23758.37 | 0.842 [0.839, 0.847] ⚡ | 0.259 [0.257, 0.260] ⚡ | 0.0337 [0.0333, 0.0341] ⚡ |

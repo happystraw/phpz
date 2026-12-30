@@ -29,8 +29,10 @@
                             <th scope="col" class="bench-c">C</th>
                             <th scope="col" class="bench-zig">PHPZ (Zig)</th>
                             <th scope="col" class="bench-cpp">PHPX (C++)</th>
-                            <th scope="col" :text="$page.custom.get('ratio')"></th>
-                            <th scope="col" :text="$page.custom.get('verdict')"></th>
+                            <th scope="col" class="bench-rust">ext-php-rs (Rust)</th>
+                            <th scope="col">PHPZ / C</th>
+                            <th scope="col">PHPZ / PHPX</th>
+                            <th scope="col">PHPZ / ext-php-rs</th>
                         </tr>
                     </thead>
                     <tbody :loop="$ctx.rows.iterate()">
@@ -39,14 +41,18 @@
                             <td :text="$loop.it.value.get('c')"></td>
                             <td :text="$loop.it.value.get('zig')"></td>
                             <td :text="$loop.it.value.get('cpp')"></td>
-                            <td :text="$loop.it.value.get('ratio')"></td>
-                            <ctx raw="$loop.it.value.get('verdict')">
-                                <ctx verdict="$ctx.raw.eql('close').or($ctx.raw.eql('inconclusive')).then('neutral', $ctx.raw)">
-                                    <td data-verdict="$ctx.verdict" title="$ctx.labels.get($ctx.verdict)">
-                                        <svg class="ui-icon" viewBox="0 0 24 24" role="img" aria-label="$ctx.labels.get($ctx.verdict)">
-                                            <use href="$ctx.verdict.prefix('#verdict-')"></use>
-                                        </svg>
-                                    </td>
+                            <td :text="$loop.it.value.get('rust')"></td>
+                            <ctx :loop="$loop.it.value.get('comparisons')">
+                                <ctx raw="$loop.it.get('verdict')">
+                                    <ctx verdict="$ctx.raw.eql('close').or($ctx.raw.eql('inconclusive')).then('neutral', $ctx.raw)">
+                                        <td title="$ctx.labels.get($ctx.verdict)">
+                                            <strong :text="$loop.it.get('ratio')"></strong>
+                                            <svg class="ui-icon" data-verdict="$ctx.verdict" viewBox="0 0 24 24" role="img" aria-label="$ctx.labels.get($ctx.verdict)">
+                                                <use href="$ctx.verdict.prefix('#verdict-')"></use>
+                                            </svg>
+                                            <span class="bench-ci" :text="$loop.it.get('ci')"></span>
+                                        </td>
+                                    </ctx>
                                 </ctx>
                             </ctx>
                         </tr>
@@ -57,12 +63,12 @@
         <section class="bench-setup">
             <h2 id="reproduce" :text="$page.custom.get('reproduce')"></h2>
             <pre><code>BENCH_CPU=4 benchmark/run.sh --rounds=36 --target-ms=50 --seed=7 --threshold=1</code></pre>
-            <a href="https://github.com/happystraw/phpz/tree/2ce1dd8c06b5b5b2c709807ea959f27d75d3bc16/benchmark#run" :text="$page.custom.get('source')"></a>
+            <a href="https://github.com/happystraw/phpz/tree/a131585da31e9055fde1c4899c97bc1298c24432/benchmark#run" :text="$page.custom.get('source')"></a>
         </section>
         <section class="bench-environment">
             <h2 id="environment" :text="$page.custom.get('environment')"></h2>
             <dl>
-                <div><dt>phpz</dt><dd><a href="https://github.com/happystraw/phpz/commit/47823b564bb6c18fe8266439d34101240151c0cf">47823b5</a> · 2026-12-29</dd></div>
+                <div><dt>phpz</dt><dd><a href="https://github.com/happystraw/phpz/commit/a131585da31e9055fde1c4899c97bc1298c24432">a131585</a></dd></div>
                 <ctx :loop="$page.custom.get('conditions')">
                     <div><dt :text="$loop.it.get('label')"></dt><dd :text="$loop.it.get('value')"></dd></div>
                 </ctx>
