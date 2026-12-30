@@ -54,9 +54,13 @@ fn invoke(frame: *phpz.CallFrame, api: []const u8, value: *phpz.Zval) !void {
     if (std.mem.eql(u8, api, "none")) return phpz.exception.check();
     if (std.mem.eql(u8, api, "eval")) return phpz.eval(try value.as(.string), null, "exit test");
     if (std.mem.eql(u8, api, "tryEval")) return phpz.tryEval(try value.as(.string), null, "exit test");
-    if (std.mem.eql(u8, api, "callable") or std.mem.eql(u8, api, "function")) {
+    if (std.mem.eql(u8, api, "callable") or std.mem.eql(u8, api, "function") or std.mem.eql(u8, api, "tryCallAs")) {
         var callable: phpz.zend.Callable = .nil;
         try callable.parse(value.ptr(), null);
+        if (std.mem.eql(u8, api, "tryCallAs")) {
+            _ = try callable.tryCallAs(i64, .{"temporary"});
+            return;
+        }
         if (std.mem.eql(u8, api, "callable")) return callable.tryCall(null, .{}, null);
         return phpz.zend.Function.from(callable.fcc.function_handler.?).tryCall(null, .{}, null);
     }
