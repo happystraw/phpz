@@ -38,6 +38,9 @@ foreach ([true, false] as $single) {
         foreach (['1.5', false, [], null] as $bad) fails(fn() => parse($type, $single, $bad), 'float');
     }
     same(-500.0, parse('float-zval', $single, -500));
+    foreach ([PHP_INT_MIN, 9007199254740993, PHP_INT_MAX] as $integer) {
+        same((float) $integer, parse('float-zval', $single, $integer));
+    }
     foreach (['string', 'cstr', 'str', 'zval'] as $type) {
         foreach ([1, false, 1.5, [], new stdClass, $stringable, null] as $bad) fails(fn() => parse($type, $single, $bad), 'string');
     }

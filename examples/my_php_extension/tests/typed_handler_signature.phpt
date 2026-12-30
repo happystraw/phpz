@@ -30,6 +30,22 @@ restore_error_handler();
 checkTyped($seen, [41, 1.5]);
 checkTyped($text, '41');
 
+// Re-enter the handler before abandoning the outer call with an exception.
+set_error_handler(static function () use ($sum, $alias): never {
+    checkTyped($sum($alias, 1), 42);
+    throw new RuntimeException('conversion interrupted');
+}, E_DEPRECATED);
+try {
+    $sum($alias, '1.5');
+    throw new Exception('deprecation handler did not run');
+} catch (RuntimeException $error) {
+    checkTyped($error->getMessage(), 'conversion interrupted');
+} finally {
+    restore_error_handler();
+}
+checkTyped($text, '41');
+checkTyped($sum(str_repeat('2', 2), str_repeat('1', 2)), 33);
+
 foreach ([256, -1] as $invalid) {
     try { $narrow($invalid); throw new Exception('range accepted'); }
     catch (ValueError $error) {}

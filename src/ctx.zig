@@ -265,6 +265,7 @@ pub const CallFrame = opaque {
         const max: u32 = if (comptime has_variadic) std.math.maxInt(u32) else @intCast(specs.len);
 
         try self.expectArgCount(min, max);
+        const count = self.argCount();
         const rest = if (comptime has_variadic) Variadic.init(self.args(), self.extraNamedArgs(), @intCast(specs.len - 1)) else {};
 
         const Results = argument.ExpectArgResults(specs);
@@ -279,7 +280,7 @@ pub const CallFrame = opaque {
             else {};
             const n: u32 = @intCast(i + 1);
             result[i] = if (comptime spec.isOptional())
-                if (n > self.argCount()) null else try argument.extractValue(.{ .position = n }, self.arg(n), spec, arg_runtime)
+                if (n > count) null else try argument.extractValue(.{ .position = n }, self.arg(n), spec, arg_runtime)
             else
                 try argument.extractValue(.{ .position = n }, self.arg(n), spec, arg_runtime);
         }

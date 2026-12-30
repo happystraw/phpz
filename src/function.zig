@@ -3,6 +3,7 @@ const std = @import("std");
 const abi = @import("abi.zig");
 const argument = @import("argument.zig");
 const c = @import("root.zig").c;
+const CallFrame = @import("ctx.zig").CallFrame;
 const Ctx = @import("ctx.zig").Ctx;
 const GuardCtx = @import("ctx.zig").GuardCtx;
 const exception = @import("exception.zig");
@@ -443,7 +444,8 @@ pub inline fn invoke(comptime func: anytype, ctx: anytype, receiver: anytype) an
                 } else runtime[i] = {};
             }
         } else runtime = {};
-        const values = try ctx.call.expectArgs(&specs, runtime);
+        // Shared single-argument parsers otherwise return their tuple through memory.
+        const values = try @call(if (php_params_count == 1) .always_inline else .auto, CallFrame.expectArgs, .{ ctx.call, &specs, runtime });
         inline for (specs, 0..) |spec, i| {
             const ParamType = param_types[php_params_offset + i].?;
             params[php_params_offset + i] = if (comptime spec == .callable)
