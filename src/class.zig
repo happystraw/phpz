@@ -1001,7 +1001,7 @@ fn bind(
     const name = method.name().?;
     const constructor = class_layout == .backed and std.mem.eql(u8, name, "__construct");
     comptime functions.checkDeclaration(class_name ++ "::" ++ name ++ "()", method, func, .{
-        .receiver = class_layout == .backed and !method.isStatic() and !constructor,
+        .receiver = if (class_layout == .backed and !method.isStatic() and !constructor) T else null,
         .result = !constructor,
     });
     if (class_layout == .std) {
@@ -1015,7 +1015,7 @@ fn bind(
     if (method.isStatic()) {
         functions.method(class_name, name, func);
     } else {
-        bindInstanceMethod(class_name, T, ClassType, name, func);
+        bindInstanceMethod(class_name, ClassType, name, func);
     }
 }
 
@@ -1031,12 +1031,13 @@ fn bindConstructor(comptime class_name: [:0]const u8, comptime T: type, comptime
     @export(&handler, .{ .name = stub.methodSymbolName(class_name, "__construct") });
 }
 
-fn bindInstanceMethod(comptime class_name: [:0]const u8, comptime T: type, comptime ClassType: type, comptime method_name: [:0]const u8, comptime func: anytype) void {
+fn bindInstanceMethod(
+    comptime class_name: [:0]const u8,
+    comptime ClassType: type,
+    comptime method_name: [:0]const u8,
+    comptime func: anytype,
+) void {
     const func_desc = class_name ++ "::" ++ method_name ++ "()";
-    const params = @typeInfo(@TypeOf(func)).@"fn".param_types;
-    if (params.len == 0 or (params[0] != *T and params[0] != *const T)) {
-        @compileError("instance method " ++ func_desc ++ " must take *" ++ @typeName(T) ++ " or *const " ++ @typeName(T) ++ " as its first parameter");
-    }
     const Context = functions.ContextType(func, true);
     const handler = functions.createHandler(func_desc, struct {
         fn invoke(ctx: Context) anyerror!functions.ResultType(func) {
