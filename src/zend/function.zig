@@ -4,15 +4,16 @@ const exception = @import("../exception.zig");
 const phpz = @import("../root.zig");
 const c = phpz.c;
 const globals = phpz.globals;
-const stub = @import("../stub.zig");
 const Zval = @import("../zval.zig").Zval;
 const Array = @import("array.zig").Array;
 const bailout = @import("bailout.zig");
+const CallArgs = @import("calls.zig").CallArgs;
 const ClassEntry = @import("class_entry.zig").ClassEntry;
 const Object = @import("object.zig").Object;
 const String = @import("string.zig").String;
 
 pub const Function = opaque {
+    pub const Params = []c.zval;
     pub const Error = exception.Error;
     pub const TryCallError = Error || bailout.Error;
 
@@ -218,20 +219,17 @@ pub const Function = opaque {
         params: anytype,
         named_params: ?*Array,
     ) Error!void {
-        const info = @typeInfo(@TypeOf(params));
-        if (!(info == .@"struct" and info.@"struct".is_tuple))
-            @compileError("params must be a tuple, e.g. .{} or .{a, b}");
-
-        const n = info.@"struct".field_types.len;
-        @setEvalBranchQuota(comptime stub.declarationQuota(n));
-        switch (n) {
-            0 => c.zend_call_known_function(self.ptr(), obj, called_scope, retval, 0, null, if (named_params) |args| args.ptr() else null),
-            else => {
-                var arr: [n]c.zval = undefined;
-                inline for (0..n) |i| arr[i] = params[i];
-                c.zend_call_known_function(self.ptr(), obj, called_scope, retval, @intCast(n), @ptrCast(&arr), if (named_params) |args| args.ptr() else null);
-            },
-        }
+        var buffer: CallArgs.Buffer(@TypeOf(params)) = undefined;
+        const args = CallArgs.init(params, &buffer);
+        c.zend_call_known_function(
+            self.ptr(),
+            obj,
+            called_scope,
+            retval,
+            @intCast(args.values.len),
+            args.ptr(),
+            if (named_params) |named| named.ptr() else null,
+        );
         try exception.check();
     }
 
@@ -243,60 +241,17 @@ pub const Function = opaque {
         params: anytype,
         named_params: ?*Array,
     ) TryCallError!void {
-        const info = @typeInfo(@TypeOf(params));
-        if (!(info == .@"struct" and info.@"struct".is_tuple))
-            @compileError("params must be a tuple, e.g. .{} or .{a, b}");
-
-        const n = info.@"struct".field_types.len;
-        @setEvalBranchQuota(comptime stub.declarationQuota(n));
-        switch (n) {
-            0 => {
-                const Context = struct {
-                    function: *Function,
-                    obj: ?*c.zend_object,
-                    scope: ?*c.zend_class_entry,
-                    retval: ?*c.zval,
-                    named_params: ?*Array,
-
-                    fn call(context: *@This()) void {
-                        c.zend_call_known_function(context.function.ptr(), context.obj, context.scope, context.retval, 0, null, if (context.named_params) |args| args.ptr() else null);
-                    }
-                };
-                var context: Context = .{
-                    .function = self,
-                    .obj = obj,
-                    .scope = called_scope,
-                    .retval = retval,
-                    .named_params = named_params,
-                };
-                try bailout.run(Context.call, .{&context});
-            },
-            else => {
-                var arr: [n]c.zval = undefined;
-                inline for (0..n) |i| arr[i] = params[i];
-                const Context = struct {
-                    function: *Function,
-                    obj: ?*c.zend_object,
-                    scope: ?*c.zend_class_entry,
-                    retval: ?*c.zval,
-                    params: *[n]c.zval,
-                    named_params: ?*Array,
-
-                    fn call(context: *@This()) void {
-                        c.zend_call_known_function(context.function.ptr(), context.obj, context.scope, context.retval, @intCast(n), @ptrCast(context.params), if (context.named_params) |args| args.ptr() else null);
-                    }
-                };
-                var context: Context = .{
-                    .function = self,
-                    .obj = obj,
-                    .scope = called_scope,
-                    .retval = retval,
-                    .params = &arr,
-                    .named_params = named_params,
-                };
-                try bailout.run(Context.call, .{&context});
-            },
-        }
+        var buffer: CallArgs.Buffer(@TypeOf(params)) = undefined;
+        const args = CallArgs.init(params, &buffer);
+        try bailout.run(c.zend_call_known_function, .{
+            self.ptr(),
+            obj,
+            called_scope,
+            retval,
+            @intCast(args.values.len),
+            args.ptr(),
+            if (named_params) |named| named.ptr() else null,
+        });
         try exception.check();
     }
 };

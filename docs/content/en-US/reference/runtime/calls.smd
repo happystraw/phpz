@@ -33,7 +33,7 @@ The PHP declaration is `function invoke(callable $callback): mixed`. The result 
 
 # [Arguments and return values]($heading.id('arguments-and-return-values'))
 
-Pass positional arguments to `call` as a tuple of `c.zval` values, such as `.{arg1, arg2}`. The last argument accepts an optional `*zend.Array` of named arguments.
+Pass positional arguments to `call` and `tryCall` as a tuple of `c.zval` values (e.g. `.{arg1, arg2}`) or a mutable slice `[]c.zval`. The last parameter is an optional table of named arguments (`?*zend.Array`).
 
 ```zig
 const number = phpz.Zval.raw.init(.int, 42);
@@ -56,7 +56,7 @@ If a native bailout skips cleanup in `callAssumeExclusive`, discard the instance
 
 Use `zend.Function.find` or `fetch` to look up a function and `findMethod` to look up a class method. Invoke it with `call`, `callStatic` or `callMethod` as appropriate. Objects also provide `call` and `callIfExists`.
 
-`find`, `fetch` and `findMethod` look up keys directly in the function table. Pass lowercase names, including the namespace prefix. `callIfExists` takes positional arguments as `[]c.zval`. `call` takes a tuple.
+`find`, `fetch` and `findMethod` look up keys directly in the function table. Use lowercase names, including the namespace prefix. `callIfExists` accepts positional arguments only as `[]c.zval`.
 
 `call` returns `PhpException` for a PHP Throwable and `UnwindExit` for an internal exit caused by `exit`, `die` or deferred OOM. Both preserve the pending Zend state. A native bailout can jump over Zig stack frames. Use `tryCall` or `GuardCtx` when native cleanup is required. `tryCall` also converts an escaping bailout to `ZendBailout`. For that error or `UnwindExit`, clean up native resources and propagate the error to end the request.
 

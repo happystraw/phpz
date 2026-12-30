@@ -33,7 +33,7 @@ pub fn invoke(ctx: phpz.Ctx) !void {
 
 # [参数和返回值]($heading.id('arguments-and-return-values'))
 
-`call` 的位置参数是 `c.zval` 元组（tuple），例如 `.{arg1, arg2}`；最后一个参数是可选的 `*zend.Array` 命名参数表。
+`call` 和 `tryCall` 的位置参数可用 `c.zval` 元组（如 `.{arg1, arg2}`）或可变切片 `[]c.zval`。最后一个参数是可选的命名参数表 `?*zend.Array`。
 
 ```zig
 const number = phpz.Zval.raw.init(.int, 42);
@@ -56,7 +56,7 @@ try callback.call(ctx.retval.ptr(), .{number}, null);
 
 `zend.Function.find` / `fetch` 查找函数，`findMethod` 查找类方法。根据调用对象使用 `call`、`callStatic` 或 `callMethod`。对象也提供 `call` 和 `callIfExists`。
 
-`find` / `fetch` 和 `findMethod` 使用函数表中的小写名称作为查找键；命名空间前缀也应转为小写。它们直接查询函数表，不会自动执行大小写转换。`callIfExists` 的位置参数使用 `[]c.zval`，与 `call` 的元组参数不同。
+`find`、`fetch` 和 `findMethod` 直接查询函数表。查找键须用小写，包括命名空间前缀。`callIfExists` 的位置参数只接受 `[]c.zval`。
 
 `call` 对普通 PHP Throwable 返回 `PhpException`，对 `exit` / `die` 或延迟 OOM 的内部退出信号返回 `UnwindExit`，两者都保留 Zend 中的待处理状态。原生 bailout 会跨过 Zig 栈；需要捕获以完成原生清理时使用 `tryCall` 或 `GuardCtx`。`tryCall` 额外将逃逸的 bailout 转为 `ZendBailout`；遇到它或 `UnwindExit` 时，完成原生清理后传播并终止请求，不继续执行 PHP 逻辑。
 

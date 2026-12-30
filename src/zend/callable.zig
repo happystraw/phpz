@@ -1,13 +1,14 @@
 const std = @import("std");
 
 const exception = @import("../exception.zig");
-const stub = @import("../stub.zig");
 const c = @import("../root.zig").c;
 const Zval = @import("../zval.zig").Zval;
-const Object = @import("object.zig").Object;
-const String = @import("string.zig").String;
 const Array = @import("array.zig").Array;
 const bailout = @import("bailout.zig");
+const calls = @import("calls.zig");
+const CallArgs = calls.CallArgs;
+const Object = @import("object.zig").Object;
+const String = @import("string.zig").String;
 
 /// Parsed callable ready for invocation.
 ///
@@ -96,7 +97,6 @@ pub const Callable = struct {
     }
 
     pub const CallError = error{CallFailed} || exception.Error;
-    pub const TryCallError = CallError || bailout.Error;
 
     /// Invoke the callable with positional and optional named arguments.
     /// Pass args as a tuple of `c.zval`: `.{}`, `.{a}`, `.{a, b}`.
@@ -138,16 +138,10 @@ pub const Callable = struct {
         args: anytype,
         named_params: ?*Array,
     ) CallError!void {
-        const info = @typeInfo(@TypeOf(args));
-        if (!(info == .@"struct" and info.@"struct".is_tuple))
-            @compileError("call: args must be a tuple, e.g. .{} or .{a, b}");
-
-        const n = info.@"struct".field_types.len;
-        @setEvalBranchQuota(comptime stub.declarationQuota(n));
-        var params: [n]c.zval = undefined;
-        inline for (0..n) |i| params[i] = args[i];
-        fci.param_count = @intCast(n);
-        fci.params = if (n == 0) null else @ptrCast(&params);
+        var buffer: CallArgs.Buffer(@TypeOf(args)) = undefined;
+        const params = CallArgs.init(args, &buffer);
+        fci.param_count = @intCast(params.values.len);
+        fci.params = params.ptr();
         fci.named_params = if (named_params) |values| values.ptr() else null;
         const result = if (retval) |out| with_result: {
             fci.retval = out;
@@ -162,6 +156,8 @@ pub const Callable = struct {
         try exception.check();
         if (result == c.FAILURE) return error.CallFailed;
     }
+
+    pub const TryCallError = CallError || bailout.Error;
 
     /// Invoke the callable and convert a Zend bailout into `error.ZendBailout`.
     /// Arguments and ownership follow call(). The boundary includes destruction
