@@ -77,6 +77,17 @@ pub const Zval = opaque {
         /// Mixed type, fallback to raw zval access (use with caution)
         mixed,
 
+        pub fn fromType(comptime T: type) ?Kind {
+            inline for (.{ i8, i16, i32, i64, isize, u8, u16, u32, u64, usize }) |Int| {
+                if (T == Int) return .int;
+            }
+            if (T == f32 or T == f64) return .float;
+            inline for (.{ .bool, .str, .array, .object, .resource, .reference }) |tag| {
+                if (T == Zval.Type(tag)) return tag;
+            }
+            return null;
+        }
+
         pub inline fn cstr(self: Kind) [*:0]const u8 {
             return if (self == .str) "string" else @tagName(self).ptr;
         }
@@ -407,6 +418,11 @@ pub const Zval = opaque {
         raw.release(self.ptr());
     }
 
+    /// Whether this zval holds a refcounted payload.
+    pub inline fn isRefcounted(self: *Zval) bool {
+        return raw.isRefcounted(self.ptr());
+    }
+
     /// Get the payload's refcount. Requires a refcounted value or an array.
     pub inline fn refcount(self: *Zval) u32 {
         return raw.refcount(self.ptr());
@@ -698,25 +714,27 @@ pub const Zval = opaque {
         pub const release = c.zval_ptr_dtor;
         /// Inline equivalent of `release()` for hot paths, including Zend's GC checks.
         pub const releaseInline = c.i_zval_ptr_dtor;
+        /// Whether the payload uses reference counting, like Z_REFCOUNTED_P.
+        pub inline fn isRefcounted(z: *const c.zval) bool {
+            return z.u1.v.type_flags != 0;
+        }
         /// Get the payload's refcount. Requires a refcounted value or an array;
         /// immutable arrays have no refcounted flag but a valid header, as in
         /// Zend's zval_refcount_p().
         pub inline fn refcount(z: *c.zval) u32 {
-            std.debug.assert(z.u1.v.type_flags != 0 or z.u1.v.type == c.IS_ARRAY);
+            std.debug.assert(raw.isRefcounted(z) or raw.is(z, .array));
             return c.zval_refcount_p(z);
         }
         /// Increment the refcount only when the zval is refcounted, like Z_TRY_ADDREF_P.
         ///
         /// Ownership: caller owns the added reference and must call `release()` when done.
         pub inline fn tryAddref(z: *c.zval) void {
-            // if Z_REFCOUNTED_P
-            if (z.u1.v.type_flags != 0) raw.addref(z);
+            if (raw.isRefcounted(z)) raw.addref(z);
         }
         /// Decrement a refcount only when the zval is refcounted, like Z_TRY_DELREF_P.
         /// Does not destroy the payload when the count reaches zero; use release() for cleanup.
         pub inline fn tryDelref(z: *c.zval) void {
-            // if Z_REFCOUNTED_P
-            if (z.u1.v.type_flags != 0) raw.delref(z);
+            if (raw.isRefcounted(z)) raw.delref(z);
         }
     };
 };

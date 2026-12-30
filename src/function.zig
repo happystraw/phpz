@@ -327,58 +327,34 @@ pub fn checkDeclaration(
     }
 }
 
-fn NullablePayloadType(comptime T: type) ?type {
-    if (@typeInfo(T) != .@"union" or !@hasField(T, "value")) return null;
-    const Payload = @FieldType(T, "value");
-    return if (T == argument.Nullable(Payload)) Payload else null;
-}
-
-fn mixedKinds(comptime T: type) ?[]const argument.ExpectArgKind {
-    comptime {
-        if (@typeInfo(T) != .@"union") return null;
-        const info = @typeInfo(T).@"union";
-        if (info.tag_type == null or info.field_names.len < 2) return null;
-        var kinds: [info.field_names.len]argument.ExpectArgKind = undefined;
-        for (info.field_names, 0..) |name, i| {
-            if (!@hasField(argument.ExpectArgKind, name)) return null;
-            const kind = @field(argument.ExpectArgKind, name);
-            if (kind == .mixed or kind == .reference or kind == .callable or kind == .variadic) return null;
-            kinds[i] = kind;
-        }
-        const result = kinds;
-        return if (T == argument.Mixed(&result)) &result else null;
-    }
-}
-
 fn specFor(comptime T: type) argument.ExpectArgKind.Spec {
     if (T == argument.Variadic) return .{ .variadic = .{} };
-    const optional = @typeInfo(T) == .optional;
-    const Inner = if (optional) @typeInfo(T).optional.child else T;
-    const nullable = NullablePayloadType(Inner) != null;
-    const Base = NullablePayloadType(Inner) orelse Inner;
+    const info = argument.typeInfo(T);
+    const Base = info.base;
+    const optional = info.optional;
+    const nullable = info.nullable;
+    const kind = Zval.Kind.fromType(Base);
     const Spec = argument.ExpectArgKind.Spec;
 
-    inline for (.{ i8, i16, i32, i64, isize, u8, u16, u32, u64, usize }) |Int| {
-        if (Base == Int) {
-            const As = @TypeOf((@as(Spec, .{ .int = .{} })).int.as);
-            return .{ .int = .{ .as = @field(As, @typeName(Int)), .optional = optional, .nullable = nullable } };
-        }
+    if (kind == .int) {
+        const As = @TypeOf((@as(Spec, .{ .int = .{} })).int.as);
+        return .{ .int = .{ .as = @field(As, @typeName(Base)), .optional = optional, .nullable = nullable } };
     }
-    if (Base == f32 or Base == f64) {
+    if (kind == .float) {
         return .{ .float = .{ .as = if (Base == f32) .f32 else .f64, .optional = optional, .nullable = nullable } };
     }
+    if (kind == .str) return .{ .string = .{ .as = .str, .optional = optional, .nullable = nullable } };
+    if (kind == .bool) return .{ .bool = .{ .optional = optional, .nullable = nullable } };
+    if (kind == .array) return .{ .array = .{ .optional = optional, .nullable = nullable } };
+    if (kind == .object) return .{ .object = .{ .optional = optional, .nullable = nullable } };
+    if (kind == .resource) return .{ .resource = .{ .optional = optional, .nullable = nullable } };
+    if (kind == .reference and !nullable) return .{ .reference = .{ .optional = optional } };
     if (Base == []const u8) return .{ .string = .{ .as = .string, .optional = optional, .nullable = nullable } };
     if (Base == [:0]const u8) return .{ .string = .{ .as = .cstr, .optional = optional, .nullable = nullable } };
-    if (Base == *zend.String) return .{ .string = .{ .as = .str, .optional = optional, .nullable = nullable } };
-    if (Base == bool) return .{ .bool = .{ .optional = optional, .nullable = nullable } };
-    if (Base == *zend.Array) return .{ .array = .{ .optional = optional, .nullable = nullable } };
-    if (Base == *zend.Object) return .{ .object = .{ .optional = optional, .nullable = nullable } };
-    if (Base == *zend.Resource) return .{ .resource = .{ .optional = optional, .nullable = nullable } };
     if (Base == *Stream) return .{ .resource = .{ .as = .stream, .optional = optional, .nullable = nullable } };
-    if (Base == *zend.Reference and !nullable) return .{ .reference = .{ .optional = optional } };
     if (Base == *Zval and !nullable) return .{ .mixed = .{ .optional = optional } };
     if (Base == *zend.Callable) return .{ .callable = .{ .optional = optional, .nullable = nullable, .resolve = true } };
-    if (!nullable) if (mixedKinds(Base)) |kinds| return .{ .mixed = .{ .optional = optional, .one_of = kinds } };
+    if (!nullable) if (argument.mixedKinds(Base)) |kinds| return .{ .mixed = .{ .optional = optional, .one_of = kinds } };
     @compileError("unsupported PHP handler parameter type " ++ @typeName(T) ++ "; use a leading Ctx or GuardCtx and call expectArgs for complex specifications");
 }
 
@@ -386,7 +362,7 @@ fn makeCallableArg(comptime T: type, parsed: anytype, resolved: *zend.Callable) 
     if (@typeInfo(T) == .optional) {
         return if (parsed) |present| makeCallableArg(@typeInfo(T).optional.child, present, resolved) else null;
     }
-    if (NullablePayloadType(T) != null) {
+    if (argument.NullablePayloadType(T) != null) {
         return switch (parsed) {
             .null => .null,
             .value => .{ .value = resolved },
@@ -481,7 +457,7 @@ fn setReturnValue(ctx: anytype, value: anytype) anyerror!void {
         retval.set(.null, {});
         return;
     }
-    if (comptime mixedKinds(T) != null) {
+    if (comptime argument.mixedKinds(T) != null) {
         switch (value) {
             inline else => |payload| if (@TypeOf(payload) == void)
                 retval.set(.null, {})
@@ -490,31 +466,23 @@ fn setReturnValue(ctx: anytype, value: anytype) anyerror!void {
         }
         return;
     }
-    if (NullablePayloadType(T) != null) {
+    if (argument.NullablePayloadType(T) != null) {
         switch (value) {
             .null => retval.set(.null, {}),
             .value => |present| try setReturnValue(ctx, present),
         }
         return;
     }
-    if (T == bool) return retval.set(.bool, value);
-    inline for (.{ i8, i16, i32, i64, isize, u8, u16, u32, u64, usize }) |Int| {
-        if (T == Int) {
+    if (comptime Zval.Kind.fromType(T)) |kind| {
+        if (kind == .int) {
             const number = std.math.cast(c.zend_long, value) orelse return error.ReturnValueOutOfRange;
             return retval.set(.int, @intCast(number));
         }
-    }
-    if (T == f32 or T == f64) return retval.set(.float, @floatCast(value));
-    if (T == []u8 or T == []const u8 or T == [:0]u8 or T == [:0]const u8) return retval.set(.string, value);
-    if (T == *zend.String) return retval.set(.str, value);
-    if (T == *zend.Array) return retval.set(.array, value);
-    if (T == *zend.Object) return retval.set(.object, value);
-    if (T == *zend.Resource) return retval.set(.resource, value);
-    if (T == *zend.Reference) {
-        retval.set(.reference, value);
-        unwrapReturnReference(ctx.call.ptr(), ctx.retval.ptr());
+        retval.set(kind, value);
+        if (kind == .reference) unwrapReturnReference(ctx.call.ptr(), ctx.retval.ptr());
         return;
     }
+    if (T == []u8 or T == []const u8 or T == [:0]u8 or T == [:0]const u8) return retval.set(.string, value);
     if (T == *Zval) return retval.set(.mixed, value.ptr());
     @compileError("unsupported PHP handler return type " ++ @typeName(T));
 }

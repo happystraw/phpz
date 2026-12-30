@@ -306,7 +306,7 @@ pub const ExpectArgKind = enum {
         };
     }
 
-    inline fn toZvalKind(self: ExpectArgKind) Zval.Kind {
+    pub inline fn toZvalKind(self: ExpectArgKind) Zval.Kind {
         return switch (self) {
             .reference, .mixed, .callable, .variadic => unreachable,
             inline else => |k| @field(Zval.Kind, @tagName(k)),
@@ -443,6 +443,37 @@ pub fn Nullable(comptime T: type) type {
             };
         }
     };
+}
+
+pub fn NullablePayloadType(comptime T: type) ?type {
+    if (@typeInfo(T) != .@"union" or !@hasField(T, "value")) return null;
+    const Payload = @FieldType(T, "value");
+    return if (T == Nullable(Payload)) Payload else null;
+}
+
+/// Separate the optional slot and the explicit PHP null wrapper in a signature.
+pub fn typeInfo(comptime T: type) struct { base: type, optional: bool, nullable: bool } {
+    const optional = @typeInfo(T) == .optional;
+    const Inner = if (optional) @typeInfo(T).optional.child else T;
+    const Payload = NullablePayloadType(Inner);
+    return .{ .base = Payload orelse Inner, .optional = optional, .nullable = Payload != null };
+}
+
+pub fn mixedKinds(comptime T: type) ?[]const ExpectArgKind {
+    comptime {
+        if (@typeInfo(T) != .@"union") return null;
+        const info = @typeInfo(T).@"union";
+        if (info.tag_type == null or info.field_names.len < 2) return null;
+        var kinds: [info.field_names.len]ExpectArgKind = undefined;
+        for (info.field_names, 0..) |name, i| {
+            if (!@hasField(ExpectArgKind, name)) return null;
+            const kind = @field(ExpectArgKind, name);
+            if (kind == .mixed or kind == .reference or kind == .callable or kind == .variadic) return null;
+            kinds[i] = kind;
+        }
+        const result = kinds;
+        return if (T == Mixed(&result)) &result else null;
+    }
 }
 
 /// Parse a present argument in the currently executing call, coercing its slot as needed.
