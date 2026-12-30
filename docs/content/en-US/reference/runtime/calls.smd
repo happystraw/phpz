@@ -6,6 +6,8 @@
 .custom = { "section": "Runtime APIs" },
 ---
 
+For PHP symbols whose names and types are known at compile time, see [PHP Imports]($link.page('reference/runtime/imports')).
+
 # [Parsing PHP callables]($heading.id('parse-callable-argument'))
 
 A typed handler can accept `*phpz.zend.Callable` directly:
@@ -43,6 +45,26 @@ try callback.call(ctx.retval.ptr(), .{number}, null);
 Keep borrowed arguments alive for the call. Supply a return zval to own the result. The API does not release its previous contents. Pass null to discard the result, which may run a destructor.
 
 String keys in the named-argument table specify names. Integer keys append positional arguments and must precede string keys in iteration order. Zend handles duplicates, unknown arguments and reference rules.
+
+# [Typed callbacks]($heading.id('typed-call'))
+
+```=html
+<span class="release-badge">Next release</span>
+```
+
+`callback.tryCallAs(T, args)` infers positional argument types from the tuple `args` and reads the result as `T`. PHP checks the callback arguments.
+
+```zig
+pub fn apply(callback: *phpz.zend.Callable, value: i64) !i64 {
+    return callback.tryCallAs(i64, .{value});
+}
+```
+
+Declare `function apply(callable $callback, int $value): int {}` in the PHP stub. Calling `apply(fn(int $n) => $n * 2, 21)` returns `42`.
+
+`tryCallAs` follows the same rules as `phpz.imports` for [type conversion]($link.page('reference/runtime/imports').ref('import-types')), [result ownership]($link.page('reference/runtime/imports').ref('typed-call-ownership')) and [PHP exception propagation]($link.page('reference/runtime/imports').ref('import-errors')).
+
+Use `try callback.tryCallAs(void, .{})` to discard the result. Use `tryCall` to pass a separate table of named arguments.
 
 # [Exclusive calls]($heading.id('exclusive-callable-invocation'))
 

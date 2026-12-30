@@ -115,6 +115,8 @@ pub fn describe(value: IntOrString) []const u8 {
 
 支持返回上述整数、浮点、布尔、字节切片、Zend 字符串/数组/对象/资源指针、`*zend.Reference`、`*Zval`、`Mixed`、`Nullable(T)` 及可选值，也支持它们的错误联合类型。`Variadic` 仅用于输入。`void` / `!void` 不自动设置 PHP 返回值，可用 `ctx.ret()`；其他返回类型由包装器设置 PHP 返回值，不应再混用手动返回。
 
+可空返回值优先使用 `?T`。如果要原样返回一个 `phpz.Nullable(T)` 参数，可以直接返回该类型，参见[上面的 `choose` 示例]($link.ref('typed-optional-example'))。Zig 的 `null` 和 `phpz.Nullable(T)` 的 `.null` 都写成 PHP `null`。返回值没有省略状态，所以 `?phpz.Nullable(T)` 无法在 PHP 中表达第三种结果。
+
 - 整数返回值需能装入 `zend_long`，否则返回 `ReturnValueOutOfRange`。
 - 字节切片会被复制，但复制发生在处理器返回之后；不能返回局部栈缓冲区或已被 `defer` 释放的切片。局部缓冲区可在函数内用 `String.init` 复制，或在返回前使用 `ctx.ret(.string, bytes)`。
 - `*zend.String`、`*zend.Array`、`*zend.Object`、`*zend.Resource`、`*zend.Reference` 转移一份引用。借用指针应先按类型复制或增加引用，参见[所有权]($link.page('reference/types/ownership'))；输入指针不能无条件原样返回。

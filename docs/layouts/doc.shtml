@@ -38,6 +38,7 @@
     <details class="nav-group" open>
         <summary :text="$i18n.get('runtime')"></summary>
         <ul>
+            <li><a href="$site.page('reference/runtime/imports').link()" aria-current="$site.page('reference/runtime/imports').isCurrent().then('page')" :text="$site.page('reference/runtime/imports').title"></a></li>
             <li><a href="$site.page('reference/runtime/calls').link()" aria-current="$site.page('reference/runtime/calls').isCurrent().then('page')" :text="$site.page('reference/runtime/calls').title"></a></li>
             <li><a href="$site.page('reference/runtime/closures').link()" aria-current="$site.page('reference/runtime/closures').isCurrent().then('page')" :text="$site.page('reference/runtime/closures').title"></a></li>
             <li><a href="$site.page('reference/runtime/scripts').link()" aria-current="$site.page('reference/runtime/scripts').isCurrent().then('page')" :text="$site.page('reference/runtime/scripts').title"></a></li>

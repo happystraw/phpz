@@ -115,6 +115,8 @@ The matching PHP declaration is `function describe(int|string $value): string`. 
 
 Supported return types include the integers and floats listed above, bools, byte slices, pointers to Zend strings, arrays, objects and resources, `*zend.Reference`, `*Zval`, `Mixed`, `Nullable(T)`, optionals and their error unions. `Variadic` is input-only. With `void` or `!void`, use `ctx.ret()` to write a result. For other types let the wrapper set the PHP result from the Zig return value.
 
+Prefer `?T` for nullable returns. To forward a `phpz.Nullable(T)` argument, you can return that type directly as in the [`choose` example]($link.ref('typed-optional-example')). Both Zig `null` and `phpz.Nullable(T)`'s `.null` become PHP `null`. A return value cannot be omitted, so `?phpz.Nullable(T)` has no third state in PHP.
+
 - Integers must fit in `zend_long` or conversion returns `ReturnValueOutOfRange`.
 - The wrapper copies byte slices after the handler returns. Never return a slice of a stack buffer or memory released by `defer`. For local bytes, copy them inside the handler with `String.init` or call `ctx.ret(.string, bytes)` before returning.
 - A returned `*zend.String`, `*zend.Array`, `*zend.Object`, `*zend.Resource` or `*zend.Reference` transfers one reference. Before returning a borrowed pointer, copy or retain it as described in [Ownership and reference counting]($link.page('reference/types/ownership')).

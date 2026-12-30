@@ -1,0 +1,248 @@
+---
+.title = "PHP Imports",
+.date = .date("2026-12-31T00:00:00"),
+.layout = "doc.shtml",
+.translation_key = "reference/runtime/imports",
+.custom = { "section": "Runtime APIs" },
+---
+
+```=html
+<span class="release-badge">Next release</span>
+```
+
+`phpz.imports` binds functions, classes and constants defined by PHP, extensions or user code. Names and Zig types are fixed at compile time. Symbols are resolved in the current PHP request. For callbacks supplied at runtime, see [Typed callbacks]($link.page('reference/runtime/calls').ref('typed-call')).
+
+# [Importing functions]($heading.id('import-fn'))
+
+`imports.function(name, Signature)` returns a function that takes a tuple of positional arguments. Zig checks the tuple length and element types against `Signature`. Specify `T` as the return type. The binding returns an error union, abbreviated as `!T` in the comments.
+
+```zig
+const phpz = @import("phpz");
+const imports = phpz.imports;
+
+const strlen = imports.function("strlen", fn ([]const u8) usize); // fn (struct { []const u8 }) !usize
+const now = imports.function("time", fn () i64); // fn (@TypeOf(.{})) !i64
+
+pub fn byteCount(text: []const u8) !usize {
+    return strlen(.{text});
+}
+```
+
+`try strlen(.{"hello"})` returns `5`. A function with no parameters still takes an empty tuple, as in `try now(.{})`.
+
+Use `@Fn` to generate a signature at compile time.
+
+```zig
+const params = [_]type{ []const u8, i64 };
+const repeat = imports.function("str_repeat", @Fn(&params, &@splat(.{}), []const u8, .{})); // fn (struct { []const u8, i64 }) ![]const u8
+
+pub fn repeatedLength(text: []const u8) !usize {
+    const bytes = try repeat(.{ text, 2 });
+    const len = bytes.len;
+    try imports.release(bytes);
+    return len;
+}
+```
+
+# [Importing classes and methods]($heading.id('import-method'))
+
+`imports.Class(name)` binds a PHP class or interface. The first argument to `method` selects the call mode.
+
+- `.static` takes an argument tuple. Inherited static methods use the imported class for late static binding.
+- `.object` takes a borrowed object followed by an argument tuple. Zend dispatches the method on the object’s actual class.
+
+```zig
+const String = phpz.zend.String;
+const Object = phpz.zend.Object;
+
+const date_time = imports.Class("DateTimeImmutable"); // type
+const create = date_time.method(.static, "createFromFormat", fn ([]const u8, []const u8) *Object); // fn (struct { []const u8, []const u8 }) !*Object
+const format = date_time.method(.object, "format", fn ([]const u8) *String); // fn (*Object, struct { []const u8 }) !*String
+const atom = date_time.constant("ATOM", *String); // fn () !*String
+
+pub fn formattedLength() !usize {
+    const date = try create(.{ "!Y-m-d", "2026-01-01" });
+    defer date.release();
+    const pattern = try atom();
+    defer pattern.release();
+    const text = try format(date, .{pattern.slice()});
+    defer text.release();
+    return try strlen(.{text.slice()});
+}
+```
+
+`try date_time.entry()` returns a `*phpz.zend.ClassEntry` borrowed from the current request, triggering autoloading if needed. `try date_time.new(.{"today"})` creates an object and calls its constructor. The caller owns the object.
+
+For a method bound through an interface, the receiver must implement that interface.
+
+```zig
+const date_interface = imports.Class("DateTimeInterface"); // type
+const getFormat = date_interface.method(.object, "format", fn ([]const u8) *String); // fn (*Object, struct { []const u8 }) !*String
+const getAtom = date_interface.constant("ATOM", *String); // fn () !*String
+
+pub fn today() !*String {
+    const date = try date_time.new(.{"today"});
+    defer date.release();
+    const pattern = try getAtom();
+    defer pattern.release();
+    return try getFormat(date, .{pattern.slice()});
+}
+```
+
+# [Importing constants]($heading.id('import-constant'))
+
+`imports.constant(name, T)` binds a global or namespaced constant. `Class.constant(member, T)` binds a public class constant. Both return a zero-argument function. For example, `try versionId()` reads `PHP_VERSION_ID`.
+
+```zig
+const versionId = imports.constant("PHP_VERSION_ID", i64); // fn () !i64
+const getDefaults = imports.constant("App\\DEFAULTS", *phpz.zend.Array); // fn () !*phpz.zend.Array
+```
+
+Read an enum case as a class constant. `try ready()` returns the PHP enum object `App\Status::Ready`.
+
+```zig
+const status = imports.Class("App\\Status"); // type
+const ready = status.constant("Ready", *phpz.zend.Object); // fn () !*phpz.zend.Object
+```
+
+# [Name resolution and case sensitivity]($heading.id('import-names'))
+
+Use a fully qualified name with an optional leading `\`. `"App\\Tools\\readValue"` and `"\\App\\Tools\\readValue"` are equivalent. Lookup never falls back to a global symbol of the same name.
+
+Function, class, method and namespace names are case-insensitive for ASCII letters. Constant names (excluding the namespace prefix) and class constant names are case-sensitive. Non-ASCII bytes must match exactly.
+
+# [Argument and result types]($heading.id('import-types'))
+
+Imported functions, methods and [`tryCallAs`]($link.page('reference/runtime/calls').ref('typed-call')) use the same type mappings. Use `void` to discard the result.
+
+| PHP type | Zig type |
+|---|---|
+| `int` | `i8`, `i16`, `i32`, `i64`, `isize`, `u8`, `u16`, `u32`, `u64`, `usize` |
+| `float` | `f32`, `f64` |
+| `bool` | `bool` |
+| `string` | `[]const u8`, `[:0]const u8`, `*phpz.zend.String` |
+| `array` | `*phpz.zend.Array` |
+| `object` | `*phpz.zend.Object` |
+| `resource` | `*phpz.zend.Resource` |
+
+phpz copies byte slice arguments into PHP strings, preserving embedded NUL bytes. Zend pointer arguments are borrowed for the duration of the call.
+
+## [Optional parameters and nullable values]($heading.id('import-optional'))
+
+Parameters follow the [export rules]($link.page('reference/registration/arguments').ref('typed-optional-example')). For the types `T` above, `?T` permits omission, `phpz.Nullable(T)` accepts explicit PHP `null`, and `?phpz.Nullable(T)` permits both. Required parameters precede optional ones.
+
+Consider the PHP function `function choose(?int $n = 42): ?int { return $n; }`.
+
+```zig
+const choose = imports.function("choose", fn (?phpz.Nullable(i64)) ?i64); // fn (struct { ?phpz.Nullable(i64) }) !?i64
+
+fn choices() ![3]?i64 {
+    return .{
+        try choose(.{null}),             // 42
+        try choose(.{.null}),            // null
+        try choose(.{.{ .value = 0 }}), // 0
+    };
+}
+```
+
+An omitted argument keeps its tuple slot. PHP excludes trailing omissions from `func_num_args()`. For an omitted argument before a supplied one, Zend uses the default value or raises an error if none exists.
+
+`tryCallAs` and `Class.new` infer argument types from the tuple. `.{null}` omits an argument and `.{.null}` passes PHP `null` explicitly.
+
+Prefer `?T` for nullable results. The same rules apply to constants.
+
+| Declared result | PHP returns `null` | PHP returns a matching value `v` |
+|---|---|---|
+| `T` | `error.TypeMismatch` | `v` |
+| `?T` | `null` | `v` |
+| `phpz.Nullable(T)` | `.null` | `.{ .value = v }` |
+| `?phpz.Nullable(T)` | `.null` | `.{ .value = v }` |
+
+For `?phpz.Nullable(T)`, the outer optional is always present on success. PHP `null` maps to the inner `.null`.
+
+## [Union results and variadic arguments]($heading.id('import-mixed-variadic'))
+
+`phpz.Mixed` distinguishes result types by tag. `strpos` returns an integer offset (possibly `0`) on a match and `false` otherwise.
+
+```zig
+const Position = phpz.Mixed(&.{ .int, .bool });
+const strpos = imports.function("strpos", fn ([]const u8, []const u8) Position); // fn (struct { []const u8, []const u8 }) !Position
+
+pub fn indexOf(text: []const u8, needle: []const u8) !?i64 {
+    return switch (try strpos(.{ text, needle })) {
+        .int => |offset| offset,
+        .bool => null,
+    };
+}
+```
+
+`phpz.Variadic` must be the last parameter. It borrows the remaining positional and extra named arguments for forwarding to PHP.
+
+```zig
+const collect = imports.function("App\\collect", fn ([]const u8, phpz.Variadic) *phpz.zend.Array); // fn (struct { []const u8, phpz.Variadic }) !*phpz.zend.Array
+
+pub fn forward(rest: phpz.Variadic) !*phpz.zend.Array {
+    return collect(.{ "first", rest });
+}
+```
+
+## [References and resources]($heading.id('import-references'))
+
+Pass a `*phpz.zend.Reference` for a by-reference parameter. Read the updated value with `ref.val()`.
+
+Given `function &counter() { static $n = 0; return $n; }` in namespace `App`, use `*phpz.zend.Reference` to preserve the returned reference and `ref.set` to update `$n`.
+
+```zig
+const counterRef = imports.function("App\\counter", fn () *phpz.zend.Reference); // fn (@TypeOf(.{})) !*phpz.zend.Reference
+
+pub fn resetCounter() !void {
+    const ref = try counterRef(.{});
+    defer ref.release();
+    try ref.set(.int, 0);
+}
+```
+
+`get_resource_type` borrows the resource and returns its type name.
+
+```zig
+const resourceType = imports.function("get_resource_type", fn (*phpz.zend.Resource) *String); // fn (struct { *phpz.zend.Resource }) !*String
+
+pub fn describe(resource: *phpz.zend.Resource) !*String {
+    return resourceType(.{resource});
+}
+```
+
+# [Result ownership and cleanup]($heading.id('typed-call-ownership'))
+
+Imported functions, methods, constant getters and `tryCallAs` share the same ownership rules. Use `try imports.release(result)` for owned results. Never release borrowed arguments or values already transferred to PHP.
+
+| Result type | Ownership and cleanup |
+|---|---|
+| Zend strings, arrays, objects and resources | The caller owns one reference. Keep the string alive while using the slice returned by `slice()`. |
+| `[]const u8`, `[:0]const u8` | An independent copy that preserves embedded NUL bytes. Pass the original slice to `imports.release`. |
+| `*phpz.Zval` | Holds any PHP value. `imports.release` releases the value and frees the separately allocated zval. |
+| `*phpz.zend.Reference` | Preserves a reference returned by PHP. Other result types read the referenced value. |
+| `phpz.Mixed`, `?T`, `phpz.Nullable(T)` | `imports.release` visits only the active payload. Scalars such as integers need no cleanup. |
+
+# [Error handling]($heading.id('import-errors'))
+
+Calls and constant reads require an active PHP request. Methods must be public and concrete. A missing method does not invoke `__call` or `__callStatic`.
+
+| Condition | Error |
+|---|---|
+| Calling outside a request | `error.CallFailed` |
+| Missing function | `error.FunctionNotFound` |
+| Missing class | `error.ClassNotFound` |
+| Missing or inaccessible constant | `error.ConstantNotFound` |
+| Missing method | `error.MethodNotFound` |
+| Abstract method | `error.AbstractMethod` |
+| Non-public method or constructor | `error.MethodNotPublic` |
+| Call mode (`.static` or `.object`) does not match the method declaration | `error.MethodKindMismatch` |
+| Receiver does not match the bound class or interface | `error.InvalidReceiver` |
+| Result type mismatch | `error.TypeMismatch` |
+| Integer argument outside the PHP `int` range | `error.ArgumentOutOfRange` |
+| Integer result outside the target range or finite float outside the `f32` range | `error.ReturnValueOutOfRange` |
+
+The PHP result must match the declared type. For example, if `createFromFormat` returns `false`, the `create` binding above returns `error.TypeMismatch`.
+
+PHP exceptions, exit signals and Zend bailouts map to `error.PhpException`, `error.UnwindExit` and `error.ZendBailout`. Propagate them after native cleanup. Signals raised by destructors take precedence over conversion errors.
