@@ -40,6 +40,7 @@ ctx.ret(.string, value.slice());
 | 方法 | 作用 |
 | --- | --- |
 | `toLower` / `toUpper` | 返回调用者持有的一份字符串引用；无需转换时 Zend 可以复用原字符串，写入前应确保独占 |
+| `toLowerFast` / `toUpperFast` | 与上面的 ASCII 大小写转换结果相同，保留内嵌 NUL 和非 ASCII 字节。目标平台支持 SIMD 且输入至少能填满一个向量时使用 SIMD，其他情况调用 Zend |
 | `concat` / `concat3` | 按字节拼接并返回新字符串 |
 | `equals` / `startsWith` | 按字节比较 |
 | `hash` | 获取 Zend 字符串哈希 |

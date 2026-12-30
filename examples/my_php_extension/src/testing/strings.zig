@@ -3,7 +3,64 @@ const phpz = @import("phpz");
 const String = phpz.zend.String;
 const expect = std.testing.expect;
 
+fn checkCaseConversion(bytes: []const u8) !void {
+    const source = String.init(bytes, false);
+    defer source.release();
+    const shared = source.copy();
+    defer shared.release();
+    const refs = source.refcount();
+    const hash = source.hash();
+
+    inline for (.{ false, true }) |upper| {
+        {
+            const expected = if (upper) source.toUpper() else source.toLower();
+            defer expected.release();
+            const result = if (upper) source.toUpperFast() else source.toLowerFast();
+            defer result.release();
+            try std.testing.expectEqualStrings(expected.slice(), result.slice());
+            try expect(result.cstr()[bytes.len] == 0);
+            if (std.mem.eql(u8, bytes, expected.slice())) try expect(result == source);
+        }
+        try expect(source.refcount() == refs and source.hash() == hash);
+        try std.testing.expectEqualStrings(bytes, shared.slice());
+    }
+}
+
 pub fn checkZendStrings() !void {
+    try checkCaseConversion("");
+    try checkCaseConversion("a");
+    try checkCaseConversion("Z");
+    try checkCaseConversion("中文、标点和表情符号都应保持原样。🙂");
+    try checkCaseConversion("你好，PhpZ！\x00中英混排与二进制数据🙂");
+    // Split a three-byte character across the vector boundary after either byte.
+    const suffix = "中aZ文";
+    var mixed: [4096 + suffix.len]u8 = undefined;
+    for ([_]usize{ 16, 32, 64, 4096 }) |boundary| {
+        for (1..3) |offset| {
+            const start = boundary - offset;
+            @memset(mixed[0..start], 'a');
+            @memcpy(mixed[start..][0..suffix.len], suffix);
+            try checkCaseConversion(mixed[0 .. start + suffix.len]);
+        }
+    }
+
+    var bytes: [257]u8 = undefined;
+    for (&bytes, 0..) |*byte, i| byte.* = @truncate(i);
+    try checkCaseConversion(&bytes);
+    // Exercise every tail length, including a first match in the final block.
+    for (1..bytes.len + 1) |len| {
+        const input = bytes[0..len];
+        @memset(input, 0xff);
+        try checkCaseConversion(input);
+        input[len - 1] = 'a';
+        try checkCaseConversion(input);
+        input[len - 1] = 'Z';
+        try checkCaseConversion(input);
+        input[0] = 'a';
+        input[len / 2] = 0;
+        try checkCaseConversion(input);
+    }
+
     for ([_]*String{ String.empty(), String.char('x') }) |interned| {
         const gc_count = interned.ptr().gc.refcount;
         try expect(interned.isInterned() and interned.refcount() == 1);

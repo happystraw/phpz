@@ -40,6 +40,7 @@ ctx.ret(.string, value.slice());
 | Method | Behavior |
 | --- | --- |
 | `toLower` / `toUpper` | Return an owned string reference. Zend may reuse the original if no conversion is needed. Ensure exclusivity before writing |
+| `toLowerFast` / `toUpperFast` | Match the ASCII conversions above, including embedded NULs and non-ASCII bytes. Use SIMD when the target supports it and the input fills a vector. Otherwise use Zend |
 | `concat` / `concat3` | Concatenate bytes and return a new string |
 | `equals` / `startsWith` | Compare by bytes |
 | `hash` | Get the Zend string hash |

@@ -1,5 +1,5 @@
 --TEST--
-Zend string allocation, copy-on-write, terminators, hash and interned refcounts
+Zend string allocation, copy-on-write, ASCII case conversion, terminators, hash and refcounts
 --EXTENSIONS--
 my_php_extension
 --FILE--

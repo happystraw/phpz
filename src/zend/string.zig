@@ -1,7 +1,8 @@
+const std = @import("std");
 const phpz = @import("../root.zig");
 const c = phpz.c;
 const globals = phpz.globals;
-const assert = @import("std").debug.assert;
+const assert = std.debug.assert;
 
 pub const String = opaque {
     /// Create an empty string.
@@ -172,6 +173,61 @@ pub const String = opaque {
         return .from(c.zend_string_toupper_ex(self.ptr(), false));
     }
 
+    /// Lowercase ASCII letters using SIMD on supported targets. Other bytes are unchanged.
+    /// Ownership: caller owns one reference, possibly to the original string.
+    pub fn toLowerFast(self: *String) *String {
+        return self.convertCaseFast(.lower);
+    }
+
+    /// Uppercase ASCII letters using SIMD on supported targets. Other bytes are unchanged.
+    /// Ownership: caller owns one reference, possibly to the original string.
+    pub fn toUpperFast(self: *String) *String {
+        return self.convertCaseFast(.upper);
+    }
+
+    const Case = enum { lower, upper };
+    // Use at most 32 bytes per block even on targets with wider vectors.
+    const case_width = @min(std.simd.suggestVectorLength(u8) orelse 1, 32);
+    const CaseBlock = @Vector(case_width, u8);
+
+    inline fn caseMatches(block: CaseBlock, comptime mode: Case) @Vector(case_width, bool) {
+        const first: CaseBlock = @splat(if (mode == .upper) 'a' else 'A');
+        return block -% first < @as(CaseBlock, @splat(26));
+    }
+
+    inline fn convertBlock(block: CaseBlock, comptime mode: Case) CaseBlock {
+        return block ^ @select(u8, caseMatches(block, mode), @as(CaseBlock, @splat(0x20)), @as(CaseBlock, @splat(0)));
+    }
+
+    inline fn convertCaseFast(self: *String, comptime mode: Case) *String {
+        if (case_width < 16 or self.len() < case_width) {
+            return if (mode == .upper) self.toUpper() else self.toLower();
+        }
+
+        return self.convertCaseSimd(mode);
+    }
+
+    fn convertCaseSimd(self: *String, comptime mode: Case) *String {
+        // Wait for a match before allocating. The last full block can overlap
+        // the preceding one because the source is immutable and separate.
+        const input = self.slice();
+        const last = input.len - case_width;
+        var i: usize = 0;
+        while (!@reduce(.Or, caseMatches(input[i..][0..case_width].*, mode))) {
+            if (i == last) return self.copy();
+            i = @min(i + case_width, last);
+        }
+
+        const result = String.alloc(input.len, false);
+        const output = result.mutableSlice();
+        if (i != 0) @memcpy(output[0..i], input[0..i]);
+        while (i < last) : (i += case_width) {
+            output[i..][0..case_width].* = convertBlock(input[i..][0..case_width].*, mode);
+        }
+        output[last..][0..case_width].* = convertBlock(input[last..][0..case_width].*, mode);
+        return result;
+    }
+
     /// Compare string to a string literal
     pub fn equals(self: *String, other: []const u8) bool {
         return c.zend_string_equals_cstr(self.ptr(), other.ptr, other.len);
@@ -222,5 +278,5 @@ pub const String = opaque {
 };
 
 test {
-    @import("std").testing.refAllDecls(String);
+    std.testing.refAllDecls(String);
 }
