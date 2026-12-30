@@ -31,7 +31,7 @@ Ordinary PHP exceptions remain pending and return `PhpException`. An internal ex
 # [Embed a PHP file in an extension]($heading.id('embedded-php'))
 
 ```=html
-<span class="release-badge">Next release</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 Use Zig's `@embedFile` to package a PHP file in the extension binary. Call `phpz.tryExecuteEmbeddedScript` from the existing request startup hook to make the file's functions and classes available before the application script runs.

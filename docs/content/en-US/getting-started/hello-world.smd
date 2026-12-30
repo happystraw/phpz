@@ -12,17 +12,17 @@ Create, build and load a PHP extension to see how its PHP stub and Zig implement
 
 ## [Generating the extension]($heading.id('generate-extension'))
 
-Run the following command to create an extension. The `phpz_skel.php` release asset is a standalone PHP script that generates an extension using phpz 0.1.0.
+Run the following command to create an extension. The `phpz_skel.php` release asset is a standalone PHP script that generates an extension using phpz 0.2.0.
 
 ```sh
-curl -fsSL https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php | \
+curl -fsSL https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php | \
   php -- --ext my_php_extension
 ```
 
 On PHP 8.2, download the script and run it locally.
 
 ```sh
-curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php
+curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php
 php phpz_skel.php --ext my_php_extension
 ```
 

@@ -1,0 +1,40 @@
+---
+.title = "更新日志",
+.date = .date("2026-12-31T00:00:00"),
+.layout = "doc.shtml",
+.translation_key = "changelog",
+.custom = { "section": "入门" },
+---
+
+# [0.2.0]($heading.id('v0-2-0'))
+
+[发布说明](https://github.com/happystraw/phpz/releases/tag/0.2.0) · 2026-12-31
+
+## [新增]($heading.id('v0-2-0-added'))
+
+- [`phpz.imports`]($link.page('reference/runtime/imports')) 按名称绑定 PHP 函数、类、方法和常量。编译期检查声明类型，请求期间解析符号。
+- [`Callable.tryCallAs`]($link.page('reference/runtime/calls').ref('typed-call')) 接收 Zig 参数元组，将 PHP 返回值转换为指定类型。
+- [`phpz.tryExecuteEmbeddedScript`]($link.page('reference/runtime/scripts').ref('embedded-php')) 执行通过 `@embedFile` 内嵌的 PHP 代码。发生 Zend bailout 时返回 `error.ZendBailout`。
+- [`phpz.output.write`]($link.page('reference/runtime/output').ref('write-bytes')) 按字节写入数据，保留内嵌 NUL。
+- [`custom_sapi.withRequest`]($link.page('advanced/sapi').ref('with-request')) 绑定后端、执行回调并关闭请求。`RequestResult` 记录回调错误和 PHP 最终退出码。
+- [`String.toLowerFast` 和 `String.toUpperFast`]($link.page('reference/types/strings').ref('common-operations')) 在支持 SIMD 的目标平台上加速 ASCII 大小写转换。
+
+## [变更]($heading.id('v0-2-0-changed'))
+
+- [交叉编译]($link.page('development/cross-compilation'))统一使用 `scripts/build.sh` 或 `scripts/build.ps1`。原 `scripts/build-windows.sh` 命令改为 `scripts/build.sh --target x86_64-windows-msvc`。PHPT 在目标系统上运行。
+- [`call` 和 `tryCall`]($link.page('reference/runtime/calls').ref('arguments-and-return-values')) 的位置参数同时支持元组和可变切片 `[]c.zval`。
+- 优化标量参数解析和 Zend 字符串键查找。[基准测试]($link.page('benchmarks'))覆盖 25 个用例，对比 Zend C、phpz、PHPX 和 ext-php-rs。
+
+## [修复]($heading.id('v0-2-0-fixed'))
+
+- `Dumper` 保留内嵌 NUL，遇到析构函数抛出异常时停止执行。
+- 实例方法的接收者类型错误时，编译器会提示所需的指针类型。
+- 调用 `zend_compile_string` 时使用 C 调用约定。
+
+# [0.1.0]($heading.id('v0-1-0'))
+
+[首次发布](https://github.com/happystraw/phpz/releases/tag/0.1.0) · 2026-11-23
+
+- 通过 PHP stub 声明绑定 Zig 函数、方法和类。
+- 支持动态扩展、内置扩展和实验性自定义 SAPI。
+- 通过 `phpz_skel.php` 生成扩展项目和 PHPT 用例。

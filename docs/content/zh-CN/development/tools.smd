@@ -15,7 +15,7 @@ php phpz_skel.php --help
 php phpz_skel.php --ext my_php_extension
 ```
 
-在下载的 `phpz_skel.php` 所在目录运行这两条命令。0.1.0 生成器会在当前目录创建 `my_php_extension`，并使用 phpz 0.1.0 作为依赖。
+在下载的 `phpz_skel.php` 所在目录运行这两条命令。0.2.0 生成器会在当前目录创建 `my_php_extension`，并使用 phpz 0.2.0 作为依赖。
 
 | 参数 | 作用 |
 | --- | --- |

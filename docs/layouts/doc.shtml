@@ -7,6 +7,7 @@
             <li><a href="$site.page('getting-started/installation').link()" aria-current="$site.page('getting-started/installation').isCurrent().then('page')" :text="$site.page('getting-started/installation').title"></a></li>
             <li><a href="$site.page('getting-started/hello-world').link()" aria-current="$site.page('getting-started/hello-world').isCurrent().then('page')" :text="$site.page('getting-started/hello-world').title"></a></li>
             <li><a href="$site.page('getting-started/how-it-works').link()" aria-current="$site.page('getting-started/how-it-works').isCurrent().then('page')" :text="$site.page('getting-started/how-it-works').title"></a></li>
+            <li><a href="$site.page('changelog').link()" aria-current="$site.page('changelog').isCurrent().then('page')" :text="$site.page('changelog').title"></a></li>
         </ul>
     </details>
     <details class="nav-group" open>

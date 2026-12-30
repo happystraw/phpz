@@ -100,6 +100,10 @@ html {
   scroll-padding-top: 96px;
 }
 body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  min-height: 100dvh;
   margin: 0;
   color: var(--ink);
   background: var(--paper);
@@ -159,6 +163,21 @@ summary:focus-visible {
   margin-inline: auto;
   border-inline: 1px solid var(--frame-line);
 }
+.site-footer {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 24px var(--header-gutter);
+  border-top: 1px solid var(--line);
+  font: 500 12px/1.6 var(--font-mono);
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.site-footer a { color: inherit; }
+.site-footer a:hover { color: var(--heading); }
 .header-inner {
   display: flex;
   align-items: center;
@@ -297,7 +316,7 @@ summary:focus-visible {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   align-items: start;
-  min-height: calc(100dvh - var(--header-height));
+  height: 100%;
 }
 .sidebar {
   position: sticky;
@@ -706,7 +725,8 @@ pre :is(.comment, .comment_documentation) {
   html { scroll-padding-top: 116px; }
 }
 @media (max-width: 639px) {
-  .header-inner { padding-inline: 16px; }
+  .header-inner,
+  .site-footer { padding-inline: 16px; }
   .brand-mark {
     width: 68px;
     height: auto;

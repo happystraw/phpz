@@ -49,7 +49,7 @@ try callback.call(ctx.retval.ptr(), .{number}, null);
 # [类型化回调]($heading.id('typed-call'))
 
 ```=html
-<span class="release-badge">下一版本</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 `callback.tryCallAs(T, args)` 从元组 `args` 推断位置参数的类型，按 `T` 读取返回值。PHP 负责校验回调参数。

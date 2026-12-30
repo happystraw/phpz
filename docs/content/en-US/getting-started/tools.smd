@@ -15,7 +15,7 @@ php phpz_skel.php --help
 php phpz_skel.php --ext my_php_extension
 ```
 
-Run these commands in the directory containing the downloaded `phpz_skel.php`. The 0.1.0 generator creates `my_php_extension` with phpz 0.1.0 as its dependency.
+Run these commands in the directory containing the downloaded `phpz_skel.php`. The 0.2.0 generator creates `my_php_extension` with phpz 0.2.0 as its dependency.
 
 | Option | Purpose |
 | --- | --- |

@@ -31,17 +31,17 @@ A Zig framework for building PHP extensions with PHP C API bindings.
 
 ## Quick Start
 
-Generate an extension with the phpz 0.1.0 skeleton generator.
+Generate an extension with the phpz 0.2.0 skeleton generator.
 
 ```bash
-curl -fsSL https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php | \
+curl -fsSL https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php | \
   php -- --ext my_php_extension
 ```
 
 On PHP 8.2, download the script and run it locally.
 
 ```bash
-curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php
+curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php
 php phpz_skel.php --ext my_php_extension
 ```
 
@@ -135,13 +135,13 @@ Check out the [`examples/`](./examples/) directory for complete working examples
 
    > Functions are resolved from the module entry when the extension loads; constants are registered during MINIT via the auto-generated `register_{name}_symbols`. Classes listed in `.classes` are registered in order before `module_startup_fn`, so list parents and interfaces first; use a class's `.register` option to supply them.
 
-## Acknowledgements
-
-phpz was inspired by [ext-php-rs](https://github.com/extphprs/ext-php-rs).
-
 ## Showcase
 
 - [php-ext-webview](https://github.com/happystraw/php-ext-webview) — A PHP extension built with phpz that embeds native webviews in desktop applications on Windows, macOS, and Linux.
+
+## Acknowledgements
+
+phpz was inspired by [ext-php-rs](https://github.com/extphprs/ext-php-rs).
 
 ## License
 

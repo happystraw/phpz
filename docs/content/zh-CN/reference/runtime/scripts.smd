@@ -31,7 +31,7 @@ pub fn answer(ctx: phpz.Ctx) !void {
 # [在扩展中内嵌 PHP 文件]($heading.id('embedded-php'))
 
 ```=html
-<span class="release-badge">下一版本</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 用 Zig 的 `@embedFile` 把 PHP 文件打包进扩展。在已有的请求启动钩子里调用 `phpz.tryExecuteEmbeddedScript`，业务脚本就能直接使用文件里声明的函数和类。

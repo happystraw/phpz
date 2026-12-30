@@ -19,7 +19,7 @@ pub fn hello() void {
 # [按字节输出]($heading.id('write-bytes'))
 
 ```=html
-<span class="release-badge">下一版本</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 `phpz.output.write(bytes)` 接收 `[]const u8`，将切片长度传给 `php_output_write`，保留中间的 NUL 和任意二进制内容。返回值表示 PHP 接收的输入字节数，在输出处理器转换数据之前计算。

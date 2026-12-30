@@ -19,7 +19,7 @@ pub fn hello() void {
 # [Writing bytes]($heading.id('write-bytes'))
 
 ```=html
-<span class="release-badge">Next release</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 `phpz.output.write(bytes)` accepts a `[]const u8` and passes its length to `php_output_write`. It preserves embedded NULs and arbitrary bytes. The result counts input bytes accepted by PHP before output handlers transform the data.

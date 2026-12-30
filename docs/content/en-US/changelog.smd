@@ -1,0 +1,40 @@
+---
+.title = "Changelog",
+.date = .date("2026-12-31T00:00:00"),
+.layout = "doc.shtml",
+.translation_key = "changelog",
+.custom = { "section": "Getting started" },
+---
+
+# [0.2.0]($heading.id('v0-2-0'))
+
+[Release notes](https://github.com/happystraw/phpz/releases/tag/0.2.0) · 2026-12-31
+
+## [Added]($heading.id('v0-2-0-added'))
+
+- [`phpz.imports`]($link.page('reference/runtime/imports')) binds PHP functions, classes, methods and constants by name. Zig checks the declared types at compile time and resolves symbols during the request.
+- [`Callable.tryCallAs`]($link.page('reference/runtime/calls').ref('typed-call')) accepts a tuple of Zig arguments and decodes the PHP return value into the requested type.
+- [`phpz.tryExecuteEmbeddedScript`]($link.page('reference/runtime/scripts').ref('embedded-php')) runs PHP source bundled with `@embedFile`. A Zend bailout returns `error.ZendBailout`.
+- [`phpz.output.write`]($link.page('reference/runtime/output').ref('write-bytes')) writes byte slices, including embedded NULs.
+- [`custom_sapi.withRequest`]($link.page('advanced/sapi').ref('with-request')) binds the backend, runs the callback and shuts down the request. `RequestResult` reports the callback failure and final PHP exit status.
+- [`String.toLowerFast` and `String.toUpperFast`]($link.page('reference/types/strings').ref('common-operations')) use SIMD for ASCII case conversion on supported targets.
+
+## [Changed]($heading.id('v0-2-0-changed'))
+
+- For [cross-compilation]($link.page('development/cross-compilation')), use `scripts/build.sh` or `scripts/build.ps1`. Replace `scripts/build-windows.sh` with `scripts/build.sh --target x86_64-windows-msvc`. Run PHPTs on the target system.
+- [`call` and `tryCall`]($link.page('reference/runtime/calls').ref('arguments-and-return-values')) now accept mutable `[]c.zval` slices as well as tuples.
+- Specialized scalar argument parsing and reduced overhead in Zend string key lookups. The [benchmark suite]($link.page('benchmarks')) compares Zend C, phpz, PHPX and ext-php-rs across 25 workloads.
+
+## [Fixed]($heading.id('v0-2-0-fixed'))
+
+- `Dumper` preserves embedded NULs and stops when a destructor throws.
+- Invalid instance method receivers now produce a compile error naming the expected pointer types.
+- Calls to `zend_compile_string` use the C calling convention.
+
+# [0.1.0]($heading.id('v0-1-0'))
+
+[First release](https://github.com/happystraw/phpz/releases/tag/0.1.0) · 2026-11-23
+
+- Bind Zig functions, methods and classes to PHP declarations in stub files.
+- Build shared or built-in PHP extensions and host PHP with an experimental custom SAPI.
+- Generate an extension project and PHPTs with `phpz_skel.php`.

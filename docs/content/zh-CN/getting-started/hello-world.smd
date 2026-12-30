@@ -12,17 +12,17 @@
 
 ## [创建扩展]($heading.id('generate-extension'))
 
-运行以下命令创建扩展。Release 附件 `phpz_skel.php` 是独立的 PHP 骨架脚本，默认使用 phpz 0.1.0。
+运行以下命令创建扩展。Release 附件 `phpz_skel.php` 是独立的 PHP 骨架脚本，默认使用 phpz 0.2.0。
 
 ```sh
-curl -fsSL https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php | \
+curl -fsSL https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php | \
   php -- --ext my_php_extension
 ```
 
 在 PHP 8.2 上，先下载脚本再运行。
 
 ```sh
-curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php
+curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php
 php phpz_skel.php --ext my_php_extension
 ```
 

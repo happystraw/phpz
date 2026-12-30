@@ -86,5 +86,15 @@
             <div id="search-results" aria-live="polite"></div>
         </dialog>
         <div id="page-layout"><super></div>
+        <footer class="site-footer">
+            <span><a href="https://github.com/happystraw/phpz/releases/tag/0.2.0">phpz 0.2.0</a> · <a href="https://github.com/happystraw/phpz/blob/dev/LICENSE">MIT</a></span>
+            <nav aria-label="$i18n.get('footer_nav')">
+                <a href="$site.page('getting-started/introduction').link()" :text="$i18n.get('docs')"></a>
+                <a href="/phpz/api/" :text="$i18n.get('api_reference')"></a>
+                <a href="$site.page('benchmarks').link()" :text="$site.page('benchmarks').title"></a>
+                <a href="$site.page('changelog').link()" :text="$site.page('changelog').title"></a>
+                <a href="https://github.com/happystraw/phpz">GitHub</a>
+            </nav>
+        </footer>
     </body>
 </html>

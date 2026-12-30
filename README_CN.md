@@ -31,17 +31,17 @@ phpz 为 PHP C API 提供 Zig 绑定，让你可以用 Zig 编写 PHP 扩展。
 
 ## 快速开始
 
-使用 phpz 0.1.0 的骨架生成器创建扩展。
+使用 phpz 0.2.0 的骨架生成器创建扩展。
 
 ```bash
-curl -fsSL https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php | \
+curl -fsSL https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php | \
   php -- --ext my_php_extension
 ```
 
 使用 PHP 8.2 时，先下载脚本，再在本地运行。
 
 ```bash
-curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php
+curl -fsSLO https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php
 php phpz_skel.php --ext my_php_extension
 ```
 
@@ -125,13 +125,13 @@ PHP 加载扩展 → 读取模块条目 → 注册函数 → 执行模块启动�
 
 模块启动时，phpz 还会注册 INI 配置项。`.classes` 中的类会在用户的 `module_startup_fn` 执行前完成注册。若类依赖父类或接口，应将父类和接口放在列表前面，并通过该类的 `.register` 选项传入对应的类条目。需要手动注册的类可在用户钩子中调用其 `register()` 方法。
 
-## 致谢
-
-phpz 的设计受到 [ext-php-rs](https://github.com/extphprs/ext-php-rs) 的启发。
-
 ## 项目展示
 
 - [php-ext-webview](https://github.com/happystraw/php-ext-webview) — 使用 phpz 构建的 PHP 扩展，支持在 Windows、macOS 和 Linux 桌面应用中嵌入原生 WebView。
+
+## 致谢
+
+phpz 的设计受到 [ext-php-rs](https://github.com/extphprs/ext-php-rs) 的启发。
 
 ## 许可证
 

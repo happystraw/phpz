@@ -49,7 +49,7 @@ String keys in the named-argument table specify names. Integer keys append posit
 # [Typed callbacks]($heading.id('typed-call'))
 
 ```=html
-<span class="release-badge">Next release</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 `callback.tryCallAs(T, args)` infers positional argument types from the tuple `args` and reads the result as `T`. PHP checks the callback arguments.

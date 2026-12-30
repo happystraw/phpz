@@ -3,7 +3,7 @@
     <main class="home" id="content" tabindex="-1" data-pagefind-body>
         <div class="home-hero">
             <div class="home-intro">
-                <p class="home-version"><a href="https://github.com/happystraw/phpz/releases/tag/0.1.0">v0.1.0 · <span>PHP 8.2–8.6</span> · <span>Zig 0.17.0</span></a></p>
+                <p class="home-version"><a href="https://github.com/happystraw/phpz/releases/tag/0.2.0">v0.2.0 · <span>PHP 8.2–8.6</span> · <span>Zig 0.17.0</span></a></p>
                 <h1><ctx :html="$page.custom.get('headline')"></ctx> <span class="home-subhead" :html="$page.custom.get('subhead')"></span></h1>
                 <p class="home-lead" :text="$page.custom.get('lead')"></p>
                 <a class="home-primary" href="$site.page('getting-started/installation').link()" :text="$page.custom.get('get_started')"></a>
@@ -47,12 +47,12 @@
                     <svg class="ui-icon copy-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"></path></svg>
                 </button>
                 <span class="copy-status" role="status"></span>
-                <pre><code><span aria-hidden="true"></span>curl -fsSL https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php | \
+                <pre><code><span aria-hidden="true"></span>curl -fsSL https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php | \
   php -- --ext my_php_extension
 <span aria-hidden="true"></span>cd my_php_extension
 <span aria-hidden="true"></span>zig build run-tests</code></pre>
             </div>
-            <p class="project-note"><ctx :text="$page.custom.get('php82_download')"></ctx> <a href="https://github.com/happystraw/phpz/releases/download/0.1.0/phpz_skel.php">phpz_skel.php</a><ctx :text="$page.custom.get('php82_run')"></ctx> <code>php phpz_skel.php --ext my_php_extension</code></p>
+            <p class="project-note"><ctx :text="$page.custom.get('php82_download')"></ctx> <a href="https://github.com/happystraw/phpz/releases/download/0.2.0/phpz_skel.php">phpz_skel.php</a><ctx :text="$page.custom.get('php82_run')"></ctx> <code>php phpz_skel.php --ext my_php_extension</code></p>
         </section>
         <div class="home-guides">
             <a href="$site.page('getting-started/hello-world').link()">
@@ -73,13 +73,4 @@
             </a>
         </div>
     </main>
-    <footer class="site-footer">
-        <span><a href="https://github.com/happystraw/phpz/releases/tag/0.1.0">phpz 0.1.0</a> · <a href="https://github.com/happystraw/phpz/blob/dev/LICENSE">MIT</a></span>
-        <nav aria-label="$i18n.get('footer_nav')">
-            <a href="$site.page('getting-started/introduction').link()" :text="$i18n.get('docs')"></a>
-            <a href="/phpz/api/" :text="$i18n.get('api_reference')"></a>
-            <a href="$site.page('benchmarks').link()" :text="$site.page('benchmarks').title"></a>
-            <a href="https://github.com/happystraw/phpz">GitHub</a>
-        </nav>
-    </footer>
 </div>

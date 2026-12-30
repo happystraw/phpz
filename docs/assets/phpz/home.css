@@ -1,13 +1,8 @@
 .top-nav a:hover { color: var(--heading); }
 
-#page-layout {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  min-height: calc(100dvh - var(--header-height));
-}
-
 .home {
   --home-gutter: 40px;
+  height: 100%;
   padding: 0;
 }
 .home-hero {
@@ -193,23 +188,6 @@
 .home-guides a:is(:hover, :focus-visible) { color: var(--link); background: var(--surface); }
 .home-guides a:focus-visible { outline-offset: -3px; }
 .home-guides p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 24px; }
-.site-footer {
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 24px var(--header-gutter);
-  border-top: 1px solid var(--line);
-}
-.site-footer {
-  font: 500 12px/1.6 var(--font-mono);
-  letter-spacing: .04em;
-  color: var(--muted);
-}
-.site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-.site-footer a { color: inherit; }
-.site-footer a:hover { color: var(--heading); }
 @media (max-width: 767px) {
   .home-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-block: 32px; }
   .home-lead { margin: 16px 0 24px; }
@@ -222,5 +200,4 @@
   .home-facts dd { font-size: 14px; }
   .home-guides { grid-template-columns: minmax(0, 1fr); }
   .home-guides a:nth-child(even) { border-inline-start: 0; }
-  .site-footer { padding-inline: 16px; }
 }

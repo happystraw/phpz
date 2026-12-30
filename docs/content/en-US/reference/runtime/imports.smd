@@ -7,7 +7,7 @@
 ---
 
 ```=html
-<span class="release-badge">Next release</span>
+<span class="release-badge">0.2.0</span>
 ```
 
 `phpz.imports` binds functions, classes and constants defined by PHP, extensions or user code. Names and Zig types are fixed at compile time. Symbols are resolved in the current PHP request. For callbacks supplied at runtime, see [Typed callbacks]($link.page('reference/runtime/calls').ref('typed-call')).
