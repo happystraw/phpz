@@ -124,10 +124,20 @@ $array = ['answer' => 42];
 $copy = makeFnClosure('copy_mixed')($array);
 unset($array);
 checkTyped($copy, ['answer' => 42]);
-checkTyped(makeFnClosure('maybe')(true), 42);
-checkTyped(makeFnClosure('maybe')(false), null);
-checkTyped(makeFnClosure('narrow_float')(1.5), 1.5);
-try { makeFnClosure('narrow_float')(PHP_FLOAT_MAX); throw new Exception('f32 overflow accepted'); }
+
+$maybe = makeFnClosure('maybe');
+checkTyped($maybe(true), 42);
+checkTyped($maybe(false), null);
+checkTyped($maybe('0'), null);
+checkTyped($maybe(implode('', ['0', '0'])), 42);
+
+$narrowFloat = makeFnClosure('narrow_float');
+checkTyped($narrowFloat(1.5), 1.5);
+$decimal = implode('', ['1', '.5']);
+$decimalRef = &$decimal;
+checkTyped($narrowFloat($decimalRef), 1.5);
+checkTyped($decimal, '1.5');
+try { $narrowFloat(PHP_FLOAT_MAX); throw new Exception('f32 overflow accepted'); }
 catch (ValueError $error) {}
 try { makeFnClosure('too_large')(); throw new Exception('u64 overflow accepted'); }
 catch (Error $error) {

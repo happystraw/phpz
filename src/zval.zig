@@ -696,6 +696,8 @@ pub const Zval = opaque {
         /// Release one owned raw zval value using PHP's `zval_ptr_dtor`.
         /// Accepts any initialized value, including .undef; does not clear the zval.
         pub const release = c.zval_ptr_dtor;
+        /// Inline equivalent of `release()` for hot paths, including Zend's GC checks.
+        pub const releaseInline = c.i_zval_ptr_dtor;
         /// Get the payload's refcount. Requires a refcounted value or an array;
         /// immutable arrays have no refcounted flag but a valid header, as in
         /// Zend's zval_refcount_p().

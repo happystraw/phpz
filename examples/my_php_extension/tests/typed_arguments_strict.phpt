@@ -6,6 +6,7 @@ my_php_extension
 <?php
 declare(strict_types=1);
 
+use function MyPHPExt\Test\makeFnClosure;
 use function MyPHPExt\Test\typedArgument;
 use function MyPHPExt\Test\optionalTypedArgument;
 
@@ -19,9 +20,9 @@ function parse(string $mode, bool $single, ...$values): mixed {
 function same($expected, $actual): void {
     if ($expected !== $actual) throw new RuntimeException('Unexpected parsed value ' . var_export($actual, true));
 }
-function fails(callable $call, string $type): void {
+function fails(callable $call, string $type, string $argument = '#3 ($value)'): void {
     try { $call(); } catch (TypeError $e) {
-        if (!str_contains($e->getMessage(), "Argument #3 (\$value) must be of type $type")) throw $e;
+        if (!str_contains($e->getMessage(), "Argument $argument must be of type $type")) throw $e;
         return;
     }
     throw new RuntimeException('Expected TypeError');
@@ -48,6 +49,15 @@ foreach ([true, false] as $single) {
     fails(fn() => parse('optional-u8', $single, null), 'int');
     fails(fn() => parse('array-zval', $single, 'x'), 'array');
 }
+
+$narrowFloat = makeFnClosure('narrow_float');
+// Halfway between adjacent f32 values, round to the even significand.
+same(16777216.0, $narrowFloat(16777217));
+same(16777220.0, $narrowFloat(16777219));
+fails(fn() => $narrowFloat('1.5'), 'float', '#1');
+$maybe = makeFnClosure('maybe');
+fails(fn() => $maybe('0'), 'bool', '#1');
+
 echo "strict typed arguments passed\n";
 ?>
 --EXPECT--

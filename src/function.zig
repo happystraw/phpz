@@ -445,7 +445,8 @@ pub inline fn invoke(comptime func: anytype, ctx: anytype, receiver: anytype) an
             }
         } else runtime = {};
         // Shared single-argument parsers otherwise return their tuple through memory.
-        const values = try @call(if (php_params_count == 1) .always_inline else .auto, CallFrame.expectArgs, .{ ctx.call, &specs, runtime });
+        const mode: std.builtin.CallModifier = if (php_params_count == 1) .always_inline else .auto;
+        const values = try @call(mode, CallFrame.expectArgs, .{ ctx.call, &specs, runtime });
         inline for (specs, 0..) |spec, i| {
             const ParamType = param_types[php_params_offset + i].?;
             params[php_params_offset + i] = if (comptime spec == .callable)
