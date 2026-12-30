@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const c = @import("c.zig").c;
+const exception = @import("exception.zig");
 const globals = @import("globals.zig");
 const bailout = @import("zend/bailout.zig");
 const Zval = @import("zval.zig").Zval;
@@ -132,6 +133,61 @@ pub const request = struct {
         c.php_request_shutdown(null);
     }
 };
+
+/// Request strings are borrowed through shutdown.
+/// Set the protocol and no_headers in the activate hook.
+pub const RequestOptions = struct {
+    method: ?[:0]const u8 = null,
+    request_uri: ?[:0]const u8 = null,
+    path_translated: ?[:0]const u8 = null,
+    query_string: ?[:0]const u8 = null,
+    content_type: ?[:0]const u8 = null,
+    content_length: c.zend_long = 0,
+
+    fn apply(self: RequestOptions, info: *RequestInfo) void {
+        info.setMethod(self.method);
+        // The SAPI ABI uses char * for these borrowed input strings.
+        info.setRequestUri(@constCast(self.request_uri));
+        info.setPathTranslated(@constCast(self.path_translated));
+        info.setQueryString(@constCast(self.query_string));
+        info.setContentType(self.content_type);
+        info.setContentLength(self.content_length);
+    }
+};
+
+pub const RequestResult = struct {
+    /// PHP exit status after request shutdown.
+    exit_status: exception.ExitStatus,
+    /// Callback error, PhpException or ZendBailout. A callback error takes
+    /// precedence over a pending PHP exception. Normal return or exit leaves this null.
+    failure: ?anyerror,
+
+    /// Check execution and the final PHP exit status. Check backend I/O separately.
+    pub fn succeeded(self: RequestResult) bool {
+        return self.failure == null and self.exit_status == .ok;
+    }
+};
+
+fn finishCallback(result: anyerror!void) ?anyerror {
+    const failure: ?anyerror = if (result) null else |err| switch (err) {
+        error.ZendBailout => return err,
+        else => err,
+    };
+    const pending = exception.pending() orelse return failure;
+    switch (pending) {
+        error.UnwindExit => {
+            // Clearing an exception can release objects and run destructors.
+            bailout.run(exception.clear, .{}) catch return error.ZendBailout;
+            const err = failure orelse return null;
+            return if (err == error.UnwindExit) null else err;
+        },
+        error.PhpException => {
+            // Reporting may invoke PHP __toString() and bail out.
+            bailout.run(exception.report, .{.err}) catch {};
+            return failure orelse error.PhpException;
+        },
+    }
+}
 
 /// Borrowed request metadata. String setters do not copy or free storage.
 /// Keep assigned strings alive through request shutdown; string getters borrow them.
@@ -488,6 +544,38 @@ pub fn Sapi(comptime T: type, comptime options: Options(T)) type {
         /// SG(server_context) must be null or point to this SAPI's T.
         pub fn context() ?*T {
             return @ptrCast(@alignCast(globals.sapi().ptr().server_context));
+        }
+
+        /// Run a void or !void callback on the started SAPI. Reject same-thread nesting.
+        /// Backend and metadata are borrowed through shutdown. Bailouts skip callback defers.
+        /// On startup or shutdown failure, the host must stop serving and tear down PHP.
+        pub fn withRequest(
+            self: *const Self,
+            backend: *T,
+            request_options: RequestOptions,
+            comptime callback: anytype,
+            args: std.meta.ArgsTuple(@TypeOf(callback)),
+        ) error{ RequestAlreadyActive, RequestStartupFailed, RequestShutdownFailed }!RequestResult {
+            _ = self;
+            const sg = globals.sapi();
+            const eg = globals.executor();
+            if (sg.ptr().server_context != null or eg.ptr().active) return error.RequestAlreadyActive;
+
+            setContext(backend);
+            request_options.apply(sg.requestInfo());
+            defer {
+                (RequestOptions{}).apply(sg.requestInfo());
+                setContext(null);
+            }
+            eg.ptr().exit_status = 0;
+            sg.headers().setStatus(.ok);
+            bailout.run(request.startup, .{}) catch return error.RequestStartupFailed;
+
+            const failure = finishCallback(bailout.run(callback, args));
+
+            // Keep the context bound while PHP runs shutdown functions and flushes output.
+            bailout.run(request.shutdown, .{}) catch return error.RequestShutdownFailed;
+            return .{ .exit_status = eg.exitStatus(), .failure = failure };
         }
 
         fn ubWrite(bytes: [*c]const u8, len: usize) callconv(.c) usize {
