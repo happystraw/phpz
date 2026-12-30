@@ -1,5 +1,5 @@
 /* This is a generated file, edit my_php_extension.stub.php instead.
- * Stub hash: 5e4dda4b0ddec8b95d28dd2e9d42fdd111a1fbf4 */
+ * Stub hash: 98a619f473c1c4ba74134c7b4433dc87aabe9ea0 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -400,6 +400,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_MyPHPExt_Test_invokeArguments, 0
 	ZEND_ARG_TYPE_INFO(0, guarded, _IS_BOOL, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_MyPHPExt_Test_invokeTyped, 0, 2, IS_MIXED, 0)
+	ZEND_ARG_TYPE_INFO(0, type, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, target, IS_CALLABLE, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, value, IS_LONG, 0, "42")
+ZEND_END_ARG_INFO()
+
 #define arginfo_MyPHPExt_Test_makeHandlerClosure arginfo_MyPHPExt_makeSumClosure
 
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_MyPHPExt_Test_makeFnClosure, 0, 0, Closure, 0)
@@ -743,6 +749,7 @@ ZEND_FUNCTION(MyPHPExt_Test_checkedNamedArguments);
 ZEND_FUNCTION(MyPHPExt_Test_collectArguments);
 ZEND_FUNCTION(MyPHPExt_Test_collectReferenceArguments);
 ZEND_FUNCTION(MyPHPExt_Test_invokeArguments);
+ZEND_FUNCTION(MyPHPExt_Test_invokeTyped);
 ZEND_FUNCTION(MyPHPExt_Test_makeHandlerClosure);
 ZEND_FUNCTION(MyPHPExt_Test_makeFnClosure);
 ZEND_FUNCTION(MyPHPExt_Test_wrapClosure);
@@ -1262,6 +1269,11 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "invokeArguments"), zif_MyPHPExt_Test_invokeArguments, arginfo_MyPHPExt_Test_invokeArguments, 0, NULL, NULL)
 #else
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "invokeArguments"), zif_MyPHPExt_Test_invokeArguments, arginfo_MyPHPExt_Test_invokeArguments, 0)
+#endif
+#if (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "invokeTyped"), zif_MyPHPExt_Test_invokeTyped, arginfo_MyPHPExt_Test_invokeTyped, 0, NULL, NULL)
+#else
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "invokeTyped"), zif_MyPHPExt_Test_invokeTyped, arginfo_MyPHPExt_Test_invokeTyped, 0)
 #endif
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("MyPHPExt\\Test", "makeHandlerClosure"), zif_MyPHPExt_Test_makeHandlerClosure, arginfo_MyPHPExt_Test_makeHandlerClosure, 0, NULL, NULL)

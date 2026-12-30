@@ -42,6 +42,7 @@ pub const GcBuffer = @import("gc.zig").GcBuffer;
 pub const function = @import("function.zig").function;
 pub const functions = @import("function.zig").functions;
 pub const namedFunctions = @import("function.zig").namedFunctions;
+pub const imports = @import("imports.zig");
 
 pub const Ctx = @import("ctx.zig").Ctx;
 pub const CallFrame = @import("ctx.zig").CallFrame;

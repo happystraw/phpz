@@ -54,6 +54,51 @@ pub fn parsedVariadicCount(ctx: phpz.Ctx) !u32 {
     return count;
 }
 
+/// PHP: MyPHPExt\Test\invokeTyped(string $type, callable $target, int $value = 42): mixed
+pub fn invokeTyped(ctx: phpz.Ctx, kind: []const u8, target: *phpz.zend.Callable, value: ?i64) !void {
+    if (std.mem.eql(u8, kind, "int")) return ctx.ret(.int, try target.tryCallAs(i64, .{value orelse 42}));
+    if (std.mem.eql(u8, kind, "float")) return ctx.ret(.float, try target.tryCallAs(f64, .{ 42, 0.5, true }));
+    if (std.mem.eql(u8, kind, "bool")) return ctx.ret(.bool, try target.tryCallAs(bool, .{}));
+    if (std.mem.eql(u8, kind, "void")) return target.tryCallAs(void, .{});
+    if (std.mem.eql(u8, kind, "zval")) {
+        const result = try target.tryCallAs(*Zval, .{});
+        ctx.ret(.mixed, result.ptr());
+        return phpz.imports.release(result);
+    }
+    if (std.mem.eql(u8, kind, "release")) return phpz.imports.release(try target.tryCallAs(*Zval, .{}));
+    inline for (.{ i8, i16, i32, i64, isize, u8, u16, u32, u64, usize }) |Int| {
+        if (std.mem.eql(u8, kind, @typeName(Int))) {
+            const input = std.math.cast(Int, value orelse 42) orelse return error.InvalidTestInput;
+            return ctx.ret(.int, @intCast(try target.tryCallAs(Int, .{input})));
+        }
+    }
+    if (std.mem.eql(u8, kind, "f32")) return ctx.ret(.float, try target.tryCallAs(f32, .{@as(f32, 1.5)}));
+    if (std.mem.eql(u8, kind, "overflow")) return target.tryCallAs(void, .{ "temporary", @as(u64, std.math.maxInt(u64)) });
+    if (std.mem.eql(u8, kind, "nullable")) {
+        const result = try target.tryCallAs(?phpz.Nullable(i64), .{ value, .null }) orelse return error.MissingResult;
+        return switch (result) {
+            .null => ctx.ret(.null, {}),
+            .value => |n| ctx.ret(.int, n),
+        };
+    }
+    if (std.mem.eql(u8, kind, "strlen")) return ctx.ret(.int, @intCast(try target.tryCallAs(usize, .{"hello"})));
+    if (std.mem.eql(u8, kind, "bytes")) {
+        const bytes: ?[]const u8 = if (value == null) null else "a\x00b";
+        return ctx.ret(.str, try target.tryCallAs(*phpz.zend.String, .{ kind, bytes }));
+    }
+    inline for (.{ .str, .array, .object, .resource }) |tag| {
+        if (std.mem.eql(u8, kind, @tagName(tag))) {
+            const T = Zval.Type(tag);
+            const first = try target.tryCallAs(?T, .{}) orelse return ctx.ret(.null, {});
+            defer first.release();
+            const result = try target.tryCallAs(phpz.Nullable(T), .{first});
+            const second = result.asOptional() orelse return ctx.ret(.null, {});
+            return ctx.ret(tag, second);
+        }
+    }
+    return error.UnknownCallbackType;
+}
+
 /// Exercise named-argument call wrappers with zero or one positional argument.
 pub fn invokeArguments(ctx: phpz.Ctx, mode: []const u8, callback: *phpz.zend.Callable, positional: *phpz.zend.Array, named: phpz.Nullable(*phpz.zend.Array), guarded: bool) !void {
     const named_params = named.asOptional();

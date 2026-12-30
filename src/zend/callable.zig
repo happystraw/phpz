@@ -169,6 +169,20 @@ pub const Callable = struct {
         return tryCallWithFci(&fci, &self.fcc, retval, params, named_params);
     }
 
+    pub const TryCallAsError = TryCallError || calls.PackError || calls.DecodeError;
+
+    /// Call with positional integers, floats, bools, byte strings or borrowed
+    /// *String, *Array, *Object and *Reference values. As in exported signatures, ?T
+    /// permits omission and phpz.Nullable(T) permits explicit PHP null.
+    /// Results match the PHP type exactly. PHP null maps to null for ?T
+    /// and .null for Nullable(T) or ?Nullable(T). Use void to discard the result.
+    /// Only *Reference preserves a returned reference. Use imports.release()
+    /// for owned results, including copied byte slices and *Zval storage.
+    /// As with tryCall(), propagate PHP exceptions and bailouts after cleanup.
+    pub fn tryCallAs(self: *Callable, comptime T: type, args: anytype) TryCallAsError!T {
+        return calls.invoke(Callable.tryCall, .{self}, T, args);
+    }
+
     /// Catch Zend bailout during an exclusive call or discarded-result cleanup.
     /// The exclusivity requirement follows `callAssumeExclusive()`. Temporary
     /// FCI fields are cleared even on bailout. Propagate `error.ZendBailout`

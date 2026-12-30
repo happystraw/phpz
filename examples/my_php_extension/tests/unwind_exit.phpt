@@ -23,6 +23,8 @@ $cases = [
     'tryEval' => ['tryEval', "'exit(23);'"],
     'exit-zero' => ['tryEval', "'exit(0);'", '', 0],
     'callable' => ['callable', 'static fn() => exit(23)'],
+    'typed-call' => ['tryCallAs', 'static fn() => exit(23)'],
+    'typed-destructor' => ['tryCallAs', 'static fn() => new Target', 'class Target { function __destruct() { exit(23); } }'],
     'function' => ['function', 'static fn() => exit(23)'],
     'discarded-result' => ['callable', 'static fn() => new Target', 'class Target { function __destruct() { exit(23); } }'],
     'new' => ['new', 'Target::class', 'class Target { function __construct() { exit(23); } }'],
@@ -118,6 +120,8 @@ PASS eval
 PASS tryEval
 PASS exit-zero
 PASS callable
+PASS typed-call
+PASS typed-destructor
 PASS function
 PASS discarded-result
 PASS new

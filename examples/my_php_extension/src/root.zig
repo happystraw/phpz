@@ -119,6 +119,7 @@ comptime {
         .@"MyPHPExt\\Test\\checkedNamedArguments" = named_arguments.checkedNamedArguments,
         .@"MyPHPExt\\Test\\collectReferenceArguments" = named_arguments.collectAll,
         .@"MyPHPExt\\Test\\invokeArguments" = named_arguments.invokeArguments,
+        .@"MyPHPExt\\Test\\invokeTyped" = named_arguments.invokeTyped,
         .@"MyPHPExt\\Test\\newObject" = class_new.newObject,
         .@"MyPHPExt\\Test\\failNextFallible" = class_new.failNextFallible,
         .@"MyPHPExt\\Test\\cloneObject" = object_tests.cloneObject,

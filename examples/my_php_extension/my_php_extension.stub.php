@@ -307,6 +307,8 @@ namespace MyPHPExt\Test {
 
     function invokeArguments(string $mode, callable $target, array $positional, ?array $named_params, bool $guarded): mixed {}
 
+    function invokeTyped(string $type, callable $target, int $value = 42): mixed {}
+
     function makeHandlerClosure(): \Closure {}
 
     function makeFnClosure(string $kind = "sum"): \Closure {}
