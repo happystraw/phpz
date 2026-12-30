@@ -95,7 +95,6 @@ pub fn tryEval(code: []const u8, retval: ?*Zval, name: [:0]const u8) (error{Code
 
 /// Execute an @embedFile PHP script in the active request and discard its return
 /// value. filename is used in diagnostics and __FILE__. Bailouts propagate.
-/// Available in the next release.
 pub fn executeEmbeddedScript(comptime file: []const u8, comptime filename: [:0]const u8) (error{CompilationFailed} || exception.Error)!void {
     const body = comptime blk: {
         const bytes = if (std.mem.startsWith(u8, file, "\xef\xbb\xbf")) file[3..] else file;
@@ -130,7 +129,6 @@ pub fn executeEmbeddedScript(comptime file: []const u8, comptime filename: [:0]c
 }
 
 /// Like executeEmbeddedScript, but converts an escaping bailout to error.ZendBailout.
-/// Available in the next release.
 pub fn tryExecuteEmbeddedScript(comptime file: []const u8, comptime filename: [:0]const u8) (error{CompilationFailed} || exception.Error || zend.bailout.Error)!void {
     return zend.bailout.run(struct {
         fn execute() !void {
