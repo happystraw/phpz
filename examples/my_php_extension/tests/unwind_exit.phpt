@@ -24,6 +24,10 @@ $cases = [
     'exit-zero' => ['tryEval', "'exit(0);'", '', 0],
     'callable' => ['callable', 'static fn() => exit(23)'],
     'typed-call' => ['tryCallAs', 'static fn() => exit(23)'],
+    'imports.function' => ['imports.function', 'null', 'function phpz_exit_target($arg) { exit(23); }'],
+    'imports.Class.method' => ['imports.Class.method', 'null', 'class Target { public static function run() { exit(23); } }'],
+    'imports.Class' => ['imports.Class', 'null', 'class Target { function __construct($arg) { exit(23); } }'],
+    'imports.Class.constant' => ['imports.Class.constant', 'null', 'spl_autoload_register(static fn() => exit(23));'],
     'typed-destructor' => ['tryCallAs', 'static fn() => new Target', 'class Target { function __destruct() { exit(23); } }'],
     'function' => ['function', 'static fn() => exit(23)'],
     'discarded-result' => ['callable', 'static fn() => new Target', 'class Target { function __destruct() { exit(23); } }'],
@@ -121,6 +125,10 @@ PASS tryEval
 PASS exit-zero
 PASS callable
 PASS typed-call
+PASS imports.function
+PASS imports.Class.method
+PASS imports.Class
+PASS imports.Class.constant
 PASS typed-destructor
 PASS function
 PASS discarded-result
