@@ -6,8 +6,11 @@ use Random\Engine\Mt19937;
 use Random\Randomizer;
 
 // Keys are extension suffixes in workers and saved JSON. CLI names use the labels.
-const IMPLEMENTATIONS = ['c' => 'C', 'zig' => 'PHPZ', 'phpx' => 'PHPX'];
-const PAIRS = ['PHPZ/C' => ['zig', 'c'], 'PHPX/C' => ['phpx', 'c'], 'PHPZ/PHPX' => ['zig', 'phpx']];
+const IMPLEMENTATIONS = ['c' => 'C', 'zig' => 'PHPZ', 'phpx' => 'PHPX', 'rust' => 'ext-php-rs'];
+const PAIRS = [
+    'PHPZ/C' => ['zig', 'c'], 'PHPX/C' => ['phpx', 'c'], 'PHPZ/PHPX' => ['zig', 'phpx'],
+    'ext-php-rs/C' => ['rust', 'c'], 'PHPZ/ext-php-rs' => ['zig', 'rust'], 'PHPX/ext-php-rs' => ['phpx', 'rust'],
+];
 const DEFAULT_THRESHOLD = 1.0;
 const BOOTSTRAP_SAMPLES = 5000;
 
@@ -22,7 +25,7 @@ function selectedImplementations(array $options, ?array $available = null): arra
         }
         $requested = [];
         foreach (explode(',', strtolower($options['compare'])) as $name) {
-            $key = $known[trim($name)] ?? throw new InvalidArgumentException('Use --compare with c, phpz or phpx');
+            $key = $known[trim($name)] ?? throw new InvalidArgumentException('Use --compare with c, phpz, phpx or ext-php-rs');
             if (!in_array($key, $available, true)) {
                 throw new InvalidArgumentException('Report does not contain ' . IMPLEMENTATIONS[$key]);
             }
@@ -31,7 +34,7 @@ function selectedImplementations(array $options, ?array $available = null): arra
     }
     $keys = array_values(array_intersect(array_keys(IMPLEMENTATIONS), $requested));
     if (count($keys) < 2 || count($keys) !== count($requested)) {
-        throw new InvalidArgumentException('Select two or three distinct implementations, e.g. --compare=c,phpz');
+        throw new InvalidArgumentException('Select two to four distinct implementations, e.g. --compare=c,phpz');
     }
     return $keys;
 }
@@ -45,6 +48,11 @@ function executionOrders(array $keys): array
 {
     if (count($keys) === 2) {
         return [$keys, array_reverse($keys)];
+    }
+    if (count($keys) === 4) {
+        // Williams design: each position and each directed adjacent pair occurs once.
+        [$a, $b, $c, $d] = $keys;
+        return [[$a, $b, $d, $c], [$b, $c, $a, $d], [$c, $d, $b, $a], [$d, $a, $c, $b]];
     }
     [$a, $b, $c] = $keys;
     return [[$a, $b, $c], [$a, $c, $b], [$b, $a, $c], [$b, $c, $a], [$c, $a, $b], [$c, $b, $a]];

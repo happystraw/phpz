@@ -164,7 +164,8 @@ function run(): void
 Usage: benchmark/run.sh [--rounds=36] [--target-ms=50] [--seed=1] [--filter=substring] [--json=FILE] [--check]
   --check                   Verify all expected results without timing
   --list                    List cases and comparisons without building
-  --compare=c,phpz,phpx     Select two or three implementations (also applies to --list and --report)
+  --compare=LIST            Choose 2 to 4 from c,phpz,phpx,ext-php-rs
+  --rounds=N                Multiple of 2, 6 or 4 for 2, 3 or 4 implementations respectively
   --threshold=$default             Paired delta threshold in percent (0 to 100, decimals allowed)
   --details                 Show timing and comparison tables per case
   --report=FILE             Re-evaluate a saved report without building or timing
@@ -328,8 +329,8 @@ HELP;
 
     // Keep memory probes out of all timing workers, including calibration.
     if (!isset($saved)) {
-        // Keep six probes per implementation for both two-way and three-way comparisons.
-        $memoryOrders = array_merge(...array_fill(0, intdiv(6, count($orders)), $orders));
+        // Use complete blocks for at least six probes per implementation.
+        $memoryOrders = array_merge(...array_fill(0, (int) ceil(6 / count($orders)), $orders));
         $report['metadata']['memory_samples'] = count($memoryOrders);
         $report['metadata']['memory_warmup'] = MEMORY_WARMUP;
         foreach ($cases as $case) {

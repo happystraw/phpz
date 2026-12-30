@@ -97,6 +97,19 @@ if benchmark_selected phpx; then
     export BENCH_CXX
 fi
 
+if benchmark_selected rust; then
+    echo "Building ext-php-rs extension" >&2
+    manifest="$root/rust/Cargo.toml"
+    rust_flags="-C target-cpu=native"
+    PHP_CONFIG="$php_config" RUSTFLAGS="$rust_flags" cargo build --release --locked \
+        --manifest-path "$manifest" --target-dir "$build/rust" --jobs "$jobs"
+    cp "$build/rust/release/libbench_rust.so" "$modules/bench_rust.so"
+    BENCH_RUSTC="$(rustc --version)"
+    BENCH_EXT_PHP_RS_VERSION="$(cargo tree --manifest-path "$manifest" --locked --depth 0 \
+        -p ext-php-rs --prefix none | awk '{print $2}')"
+    export BENCH_RUSTC BENCH_EXT_PHP_RS_VERSION BENCH_RUST_FLAGS="--release $rust_flags (LTO disabled)"
+fi
+
 if benchmark_selected zig; then
     zig="$(command -v "${ZIG:-zig}")"
     echo "Building PHPZ extension" >&2
@@ -136,6 +149,11 @@ BENCH_PHP_CONFIG="$php_config" BENCH_NATIVE_FLAGS="${native_flags[*]}" \
         if (in_array("zig", $keys, true)) {
             $metadata["zig"] = getenv("BENCH_ZIG");
             $metadata["zig_flags"] = getenv("BENCH_ZIG_FLAGS");
+        }
+        if (in_array("rust", $keys, true)) {
+            $metadata["rustc"] = getenv("BENCH_RUSTC");
+            $metadata["rust_flags"] = getenv("BENCH_RUST_FLAGS");
+            $metadata["ext_php_rs_version"] = getenv("BENCH_EXT_PHP_RS_VERSION");
         }
         foreach ($keys as $implementation) {
             $metadata["module_sha256"][$implementation] =

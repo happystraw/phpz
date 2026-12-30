@@ -98,7 +98,7 @@ fn benchSplit(record: *phpz.zend.String) *phpz.zend.Array {
 }
 
 fn benchUpper(text: *phpz.zend.String) *phpz.zend.String {
-    return text.toUpper();
+    return text.toUpperFast();
 }
 
 fn benchLength(text: []const u8) i64 {

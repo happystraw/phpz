@@ -25,8 +25,11 @@ jobs:
           tools: php-config
           coverage: none
 
-      - name: Install PHPX build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgmp-dev libmpfr-dev
+      - name: Install PHPX and ext-php-rs build dependencies
+        run: |
+          rustup default stable
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libmpfr-dev clang libclang-dev
 
-      - name: Build and check all three extensions
+      - name: Build and check all four extensions
         run: benchmark/run.sh --check

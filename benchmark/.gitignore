@@ -5,3 +5,4 @@ zig-pkg
 run-tests.php
 /.build/
 /results/
+/rust/target/

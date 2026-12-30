@@ -13,24 +13,36 @@ function colored(string $text, int|string $color): string
     return useColor() ? "\033[{$color}m{$text}\033[0m" : $text;
 }
 
+function implementationName(string $key): string
+{
+    return $key === 'rust' ? 'ext-php-rs (Rust)' : IMPLEMENTATIONS[$key];
+}
+
 // Pad text before adding ANSI escapes so color never changes column widths.
 function implementationLabel(string $key, string $format): string
 {
-    // C gray-blue, Zig orange and the lighter blue from the C++ logo.
+    // C gray-blue, Zig orange, C++ blue and Rust red.
     $term = (string) getenv('TERM');
-    [$c, $zig, $cpp] = match (true) {
+    [$c, $zig, $cpp, $rust] = match (true) {
         in_array(getenv('COLORTERM'), ['truecolor', '24bit'], true), str_ends_with($term, '-direct')
-            => ['38;2;169;186;205', '38;2;247;164;29', '38;2;101;154;210'],
-        str_contains($term, '256color') => ['38;5;146', '38;5;214', '38;5;68'],
-        default => [37, 93, 94],
+            => ['38;2;169;186;205', '38;2;247;164;29', '38;2;101;154;210', '38;2;222;100;69'],
+        str_contains($term, '256color') => ['38;5;146', '38;5;214', '38;5;68', '38;5;167'],
+        default => [37, 93, 94, 91],
     };
-    $colors = ['c' => $c, 'zig' => $zig, 'phpx' => $cpp];
-    return colored(sprintf($format, IMPLEMENTATIONS[$key]), $colors[$key]);
+    $colors = ['c' => $c, 'zig' => $zig, 'phpx' => $cpp, 'rust' => $rust];
+    return colored(sprintf($format, implementationName($key)), $colors[$key]);
+}
+
+function implementationWidth(string $key): int
+{
+    return max(8, strlen(implementationName($key)));
 }
 
 function implementationHeaders(array $keys, string $gap = '   '): string
 {
-    return implode($gap, array_map(static fn ($key) => implementationLabel($key, '%8s'), $keys));
+    return implode($gap, array_map(
+        static fn ($key) => implementationLabel($key, '%' . implementationWidth($key) . 's'), $keys,
+    ));
 }
 
 function printCatalog(array $cases, array $catalog, array $pairs): void
@@ -105,6 +117,8 @@ function environmentRows(array $metadata): array
         $rows[IMPLEMENTATIONS[$key]] = trim(match ($key) {
             'c' => ($metadata['cc'] ?? 'n/a') . '  ' . ($metadata['native_flags'] ?? ''),
             'zig' => 'Zig ' . ($metadata['zig'] ?? 'n/a') . '  ' . ($metadata['zig_flags'] ?? ''),
+            'rust' => ($metadata['ext_php_rs_version'] ?? 'n/a') . '  '
+                . ($metadata['rustc'] ?? 'n/a') . '  ' . ($metadata['rust_flags'] ?? ''),
             'phpx' => ($metadata['phpx_version'] ?? 'n/a') . '  ' . ($metadata['cxx'] ?? '')
                 . '  ' . ($metadata['native_flags'] ?? ''),
         });
@@ -169,7 +183,10 @@ function printResult(string $case, array $result, bool $details): void
 {
     if (!$details) {
         $ratio = reset($result['ratios']);
-        $times = array_map(static fn ($ns) => sprintf('%8.2f', $ns), $result['median_ns_per_op']);
+        $times = [];
+        foreach ($result['median_ns_per_op'] as $key => $ns) {
+            $times[] = sprintf('%*.2f', implementationWidth($key), $ns);
+        }
         printf("  %-16s   %s   %s    %s\n", $case, implode('   ', $times),
             outlierColumn($ratio), comparisonColumn($ratio));
         return;
@@ -177,16 +194,19 @@ function printResult(string $case, array $result, bool $details): void
 
     printf("%s   %s\n", colored($case, 1), colored(number_format($result['iterations']) . ' iterations/round', 2));
     $rounds = count($result['rounds']);
-    echo colored(sprintf("  %-12s %10s %10s %9s %10s %10s %9s", 'Time (ns/op)', 'Median', 'Mean',
+    $nameWidth = max(12, ...array_map('implementationWidth', array_keys($result['time_stats_ns_per_op'])));
+    echo colored(sprintf("  %-{$nameWidth}s %10s %10s %9s %10s %10s %9s", 'Time (ns/op)', 'Median', 'Mean',
         'Std dev', 'Min', 'Max', 'Outliers'), 2), PHP_EOL;
     foreach ($result['time_stats_ns_per_op'] as $key => $stats) {
-        printf("  %s %10.2f %10.2f %9.2f %10.2f %10.2f %9s\n", implementationLabel($key, '%-12s'),
+        printf("  %s %10.2f %10.2f %9.2f %10.2f %10.2f %9s\n", implementationLabel($key, "%-{$nameWidth}s"),
             $stats['median'], $stats['mean'], $stats['stddev'], $stats['min'], $stats['max'],
             $stats['outliers'] . '/' . $rounds);
     }
     echo PHP_EOL;
-    $narrow = (int) (getenv('COLUMNS') ?: 100) < 100;
-    $header = sprintf("  %-9s  %9s  %20s  %-12s", 'Pair', 'Delta', '95% CI', 'Verdict');
+    $pairWidth = max(9, ...array_map('strlen', array_keys($result['ratios'])));
+    $wideColumns = 100 + $pairWidth - 9;
+    $narrow = (int) (getenv('COLUMNS') ?: $wideColumns) < $wideColumns;
+    $header = sprintf("  %-{$pairWidth}s  %9s  %20s  %-12s", 'Pair', 'Delta', '95% CI', 'Verdict');
     $qualityHeader = sprintf("%6s  %6s  %13s  %s", 'CI/2', 'MAD', 'Outliers', 'Quality');
     echo colored($header . ($narrow ? '' : '  ' . $qualityHeader), 2), PHP_EOL;
     $qualityRows = [];
@@ -196,14 +216,14 @@ function printResult(string $case, array $result, bool $details): void
             $pair['ci95_half_width_pp'], $pair['mad_pp'],
             sprintf('%d/%d (%.1f%%)', $pair['outliers'], $rounds, $pair['outlier_pct']),
             $pair['quality'] === 'warning' ? colored('warning', 33) : $pair['quality']);
-        printf("  %-9s  %s  %20s  %s%s\n", $label, colored(sprintf('%+8.2f%%', $pair['delta_pct']), $color),
+        printf("  %-{$pairWidth}s  %s  %20s  %s%s\n", $label, colored(sprintf('%+8.2f%%', $pair['delta_pct']), $color),
             intervalColumn($pair, 8), colored(sprintf('%-12s', $pair['verdict']), $color),
             $narrow ? '' : '  ' . $qualityRows[$label]);
     }
     if ($narrow) {
-        echo PHP_EOL, colored(sprintf("  %-9s  %s", 'Pair', $qualityHeader), 2), PHP_EOL;
+        echo PHP_EOL, colored(sprintf("  %-{$pairWidth}s  %s", 'Pair', $qualityHeader), 2), PHP_EOL;
         foreach ($qualityRows as $label => $row) {
-            printf("  %-9s  %s\n", $label, $row);
+            printf("  %-{$pairWidth}s  %s\n", $label, $row);
         }
     }
     echo PHP_EOL;
@@ -225,7 +245,7 @@ function printSummary(string $label, array $counts): void
         [$marker] = verdictStyle($verdict);
         $parts[] = sprintf('%s%2d %s', useColor() ? $marker : '', $count, $verdict);
     }
-    printf("  %-12s %s\n", $label, implode('   ', $parts));
+    printf("  %-15s %s\n", $label, implode('   ', $parts));
 }
 
 function printMemory(array $report): void
@@ -237,7 +257,7 @@ function printMemory(array $report): void
     }
     printf("\n%s %s\n\n", colored('Memory', 1), colored("(median of $count fresh processes per case and implementation)", 2));
     $keys = $report['metadata']['implementations'];
-    $width = count($keys) * 10 - 2;
+    $width = array_sum(array_map('implementationWidth', $keys)) + 2 * (count($keys) - 1);
     printf("  %-16s  %s   %s\n", '', colored(str_pad('Zend peak diff (B)', $width, ' ', STR_PAD_BOTH), 1),
         colored(str_pad('Peak RSS (MiB)', $width, ' ', STR_PAD_BOTH), 1));
     $columns = implementationHeaders($keys, '  ');
@@ -248,8 +268,9 @@ function printMemory(array $report): void
             $stats = $result['memory'][$key];
             $bytes = $stats['zend_peak_delta_bytes'];
             $kib = $stats['peak_rss_kib'];
-            $zend[] = $bytes === null ? '     n/a' : sprintf('%8s', $bytes);
-            $rss[] = $kib === null ? '     n/a' : sprintf('%8.2f', $kib / 1024);
+            $column = implementationWidth($key);
+            $zend[] = sprintf('%*s', $column, $bytes ?? 'n/a');
+            $rss[] = sprintf('%*s', $column, $kib === null ? 'n/a' : sprintf('%.2f', $kib / 1024));
         }
         printf("  %-16s  %s   %s\n", $case, implode('  ', $zend), implode('  ', $rss));
     }
@@ -283,6 +304,9 @@ function selectMetadata(array $metadata, array $keys): array
     }
     if (!in_array('phpx', $keys, true)) {
         unset($metadata['cxx'], $metadata['phpx_library_sha256'], $metadata['phpx_version'], $metadata['phpx_commit']);
+    }
+    if (!in_array('rust', $keys, true)) {
+        unset($metadata['rustc'], $metadata['rust_flags'], $metadata['ext_php_rs_version']);
     }
     return $metadata;
 }
@@ -322,7 +346,9 @@ function checkBaseline(array $report, array $cases, array $metadata, array $pair
 {
     $baseline = selectMetadata($report['metadata'], $pair);
     $current = selectMetadata($metadata, $pair);
-    foreach (['cpu', 'cpu_core', 'php', 'zts', 'debug', 'cc', 'cxx', 'zig', 'native_flags', 'zig_flags', 'phpx_commit'] as $key) {
+    $fields = ['cpu', 'cpu_core', 'php', 'zts', 'debug', 'cc', 'cxx', 'zig', 'native_flags', 'zig_flags',
+        'phpx_commit', 'rustc', 'rust_flags', 'ext_php_rs_version'];
+    foreach ($fields as $key) {
         if (($baseline[$key] ?? null) !== ($current[$key] ?? null)) {
             fwrite(STDERR, "Warning: baseline differs on $key. Interpret session changes with care.\n");
         }

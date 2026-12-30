@@ -1,14 +1,15 @@
 # PHP extension benchmarks
 
-Three native PHP extensions serve the same API. C uses Zend directly. PHPX
+Four native PHP extensions serve the same API. C uses Zend directly. PHPX
 uses the public Swoole PHPX wrappers. PHPZ uses phpz bindings, typed handlers,
-and the public array and object helpers.
+and the public array and object helpers. The [ext-php-rs](https://github.com/extphprs/ext-php-rs)
+implementation uses the crate's function and class macros and Zend types.
 
 The primary goal is to detect performance regressions in PHPZ relative to the
 Zend C baseline. Track the PHPZ/C time ratio for each workload across revisions
 on the same machine and PHP build. A ratio above 1 means PHPZ took longer than C
 in that run. An increase from the recorded baseline ratio is the signal to
-investigate for a regression. PHPX provides a second extension API comparison.
+investigate for a regression. PHPX and ext-php-rs provide additional extension API comparisons.
 
 ## Run
 
@@ -21,26 +22,35 @@ benchmark/run.sh --list
 benchmark/run.sh --list --filter=lookup/ --compare=c,phpz
 ```
 
-Choose two or three implementations with `--compare`. It accepts `c`, `phpz`
-and `phpx` in any order. It applies to listing, builds, correctness checks,
-timing, memory, JSON, replay and baseline comparisons. The order of names
-does not change the direction of a ratio.
+Use `--compare` to select two to four implementations from `c`, `phpz`, `phpx`
+and `ext-php-rs`. All four run by default. Selection applies
+to listing, builds, correctness checks, timing, memory, JSON, replay and
+baseline comparisons.
 
-| Selection | Primary ratio | Other ratios in the summary and details |
+The summary and details show every selected pair in this order. The first
+available pair is the primary ratio, regardless of the order of CLI names.
+
+| Priority | Ratio | Select just this pair |
 |---|---|---|
-| All three (default) | PHPZ/C | PHPX/C and PHPZ/PHPX |
-| `--compare=c,phpz` | PHPZ/C | |
-| `--compare=c,phpx` | PHPX/C | |
-| `--compare=phpz,phpx` | PHPZ/PHPX | |
+| 1 | PHPZ/C | `--compare=c,phpz` |
+| 2 | PHPX/C | `--compare=c,phpx` |
+| 3 | PHPZ/PHPX | `--compare=phpz,phpx` |
+| 4 | ext-php-rs/C | `--compare=c,ext-php-rs` |
+| 5 | PHPZ/ext-php-rs | `--compare=phpz,ext-php-rs` |
+| 6 | PHPX/ext-php-rs | `--compare=phpx,ext-php-rs` |
 
 Use Linux x86_64 with a 64-bit release build of PHP 8.4 or 8.5, matching
 headers and `php-config`, a C compiler and util-linux. PHPZ needs Zig.
 PHPX needs C++17, CMake, GMP and MPFR development packages, and curl.
 The first PHPX build downloads and verifies Swoole PHPX v2.9.8.
-`--compare=c,phpz` skips that download and the C++ build.
+ext-php-rs needs stable Rust with Cargo, Clang and libclang development files.
+Cargo uses the committed lockfile for ext-php-rs 0.17.4 and its dependencies.
+Only selected extensions need their toolchains. Use `--compare=c,phpz,phpx`
+to run the previous three-way suite without ext-php-rs.
 
 ```sh
 benchmark/run.sh --check
+benchmark/run.sh --compare=phpz,ext-php-rs --filter=call --details
 benchmark/run.sh --compare=c,phpz --filter=lookup/ --details
 benchmark/run.sh --filter=sum/ --json=/tmp/array-bench.json
 benchmark/run.sh --report=/tmp/array-bench.json --compare=phpz,phpx --details
@@ -51,9 +61,10 @@ Builds stay under `benchmark/.build/`. Set `PHP` and `PHP_CONFIG` together to
 select another installation. Set `BENCH_CPU` to select a CPU from the current
 affinity mask. The default is the first allowed CPU.
 
-Use `--rounds=6 --target-ms=2` for a smoke run. The default is 36 rounds
+Use `--rounds=8 --target-ms=2` for a four-way smoke run. The default is 36 rounds
 with a 50 ms calibration target for the fastest selected implementation.
-Choose 6 to 600 rounds, a multiple of two for a pair or six for all three.
+Choose 6 to 600 rounds in multiples of 2 for two implementations, 6 for
+three or 4 for four. The shortest four-way run takes 8 rounds.
 
 ### Reading the results
 
@@ -89,7 +100,8 @@ The first implementation in each pair is the one being evaluated. Verdicts
 are informational. A slow result alone does not cause a nonzero exit.
 With `--details`, each case has a timing table (median, mean, sample standard
 deviation, minimum, maximum and outliers) and a table of paired comparisons.
-Below 100 terminal columns the quality metrics appear below the verdicts.
+The quality metrics appear below the verdicts on narrow terminals. The
+side-by-side layout needs 100 columns, or up to 106 with ext-php-rs.
 Set `COLUMNS=80` to request that layout when redirecting output.
 Set `NO_COLOR=1` for plain text with ASCII borders and verdict markers
 (`F` faster, `=` close, `?` inconclusive, `S` slower). Any nonempty
@@ -120,8 +132,9 @@ drawing conclusions.
 
 ### Memory
 
-After all timing rounds, each workload runs in six fresh PHP processes per
-implementation, balanced across all selected orders. Each worker warms up with 100
+After timing, each workload runs in fresh PHP processes, balanced across
+the selected orders. Each implementation gets eight probes in a four-way run
+and six in a two- or three-way run. Each worker warms up with 100
 operations, resets the Zend peak and runs one more operation using the same
 loop and fixtures. The separate memory table shows the median of each metric.
 
@@ -144,7 +157,7 @@ Replay only uses saved memory data and skips this table for older reports.
 the saved intervals and recomputes verdicts at the current threshold (default 1%). Use
 `--filter` and `--compare` to select a subset of the recorded cases and
 implementations. `--json=NEW_FILE` saves that subset, including the original
-paired samples and memory readings. The JSON key for PHPZ is `zig`.
+paired samples and memory readings. The JSON keys are `c`, `zig` (PHPZ), `phpx` and `rust` (ext-php-rs).
 The verdict values are `faster`, `close`, `inconclusive` and `slower`.
 
 `--baseline=FILE` divides the current median ratio by the baseline median
@@ -172,6 +185,7 @@ The default suite compares release builds targeting the host x86-64 CPU.
 | C | `-O3 -DNDEBUG -march=native` |
 | PHPX | CMake `Release` for `libphpx.so`. The library and the benchmark extension both use `-O3 -DNDEBUG -march=native` |
 | PHPZ | Zig `-Doptimize=ReleaseFast -Dcpu=native` |
+| ext-php-rs | Cargo `--release --locked` with `-C target-cpu=native` and `lto = "off"` |
 
 LTO is off for the default comparison. The JSON report includes the compiler
 versions and optimization flags.
@@ -188,15 +202,15 @@ cases isolate operations previously covered only as part of a larger workload.
 | `method` | Dispatch a method on an existing object and read a typed PHP property. Object construction and native backing fields are outside this test. |
 | `args/omitted`, `args/null`, `args/int` | Parse four required arguments and vary the fifth. Omission and null yield the same checksum through different call shapes. |
 | `array/identity` | Return the shared 1,024-element input array unchanged and release the return value. |
-| `array/cow` | Copy the same list, replace index 0 and release the result. C and PHPZ explicitly duplicate it. PHPX separates it on write. |
-| `build/16`, `build/1024` | Construct and release a packed list. C and PHPZ use packed builders. PHPX appends to a pre-sized array. |
+| `array/cow` | Copy the same list, replace index 0 and release the result. C, PHPZ and ext-php-rs explicitly duplicate it. PHPX separates it on write. |
+| `build/16`, `build/1024` | Construct and release a packed list. C and PHPZ use packed builders. PHPX and ext-php-rs append to pre-sized arrays. |
 | `lookup/hit`, `lookup/miss` | Repeatedly look up a fixed, present or absent string key in a 1,024-entry map. |
 | `lookup/numeric` | Resolve the string `"511"` to integer index 511 in a packed list. This also changes array layout relative to a string-keyed map. |
-| `sum/packed/*`, `sum/map/*` | Sum 16 or 1,024 integer values in packed lists or string-keyed maps. Keys are never read. |
+| `sum/packed/*`, `sum/map/*` | Sum 16 or 1,024 integer values in packed lists or string-keyed maps. PHPZ uses `Array.eachValue()`. In ext-php-rs 0.17.4, `ZendHashTable::values()` iterates over key-value pairs and discards each key. |
 | `sum/holes/1024` | Traverse 768 remaining values after removing every fourth entry from 1,024. Compare per traversal, since element counts differ. |
 | `sum/refs/1024` | Sum the same 1,024 integers as the packed case through live references. |
 | `sum/mixed/1024` | Sum 256 integers and 256 references while skipping 512 strings and floats. The reference fixtures keep a second owner alive. |
-| `string/length`, `string/upper/16`, `string/upper/4k` | Read a 64-byte string length, or uppercase and release a 16-byte or 4 KiB string. |
+| `string/length`, `string/upper/16`, `string/upper/4k` | Read a 64-byte string length, or uppercase and release a 16-byte or 4 KiB ASCII string. PHPZ uses `toUpperFast()`. |
 | `string/split/64` | Split the pipeline's comma-separated record and release the array. |
 | `pipeline` | Split, loop in PHP, uppercase 64 fields and sum their lengths. Use the string cases to investigate changes in this end-to-end result. |
 
@@ -207,15 +221,20 @@ such as the TSRM cache fast path would need a separate build comparison.
 
 ## Measurement
 
-The three extensions share one PHP stub, one suite of correctness checks,
-and one direct-call driver. Every sample starts a new PHP CLI process with
+C, PHPX and PHPZ share one PHP stub. ext-php-rs generates argument types from
+the Rust signatures. All four share one suite of correctness checks and
+one direct-call driver. Every sample starts a new PHP CLI process with
 one extension and OPcache and JIT disabled. Each worker prepares just its
 selected input. Fixture setup and warmup run
 before the monotonic timer starts. Reported time includes the PHP loop and
 all calls and return-value handling inside it.
 
 Each round uses one iteration count across the selected implementations.
-The two or six possible orders occur equally often. Each case derives its
+For two or three implementations every permutation occurs equally often.
+For four, a balanced Latin square uses four orders. Each implementation
+occupies every position once per block and immediately precedes every
+other implementation once. The driver shuffles the combined orders before
+timing. Each case derives its
 `case_seed` from `--seed` (default 1) and its name. The order shuffle, each
 pair's bootstrap and each baseline comparison have separate random streams.
 Filtering or adding another case leaves the schedule for an existing case
@@ -239,6 +258,9 @@ To regenerate the shared PHP arginfo after changing `zig/bench_zig.stub.php`, ru
 `php tools/php/gen_stub.php benchmark/zig/bench_zig.stub.php` from the repository root.
 
 ## Benchmark results
+
+These historical results predate ext-php-rs support. To select the same three
+extensions, use `--compare=c,phpz,phpx`.
 
 PHPZ was faster than C in 11 of 25 workloads and slower in 6. The other 8 showed no clear difference.
 
