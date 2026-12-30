@@ -73,56 +73,35 @@ pub fn main(init: std.process.Init) !void {
     try custom_sapi.startup(&addon_module);
     defer custom_sapi.shutdown();
 
-    Sapi.setContext(&backend);
-    defer Sapi.setContext(null);
+    const result = try custom_sapi.withRequest(&backend, .{
+        .path_translated = switch (source) {
+            .file => |path| path,
+            .code => null,
+        },
+    }, execute, .{source});
 
-    const request = phpz.globals.sapi().requestInfo();
-    request.setPathTranslated(switch (source) {
-        .file => |path| path,
-        .code => null,
-    });
-    // Failure may leave a partially active request. Unwind the host and terminate;
-    // do not retry startup or continue serving requests with this PHP runtime.
-    try sapi.request.startup();
-    var exit_status: phpz.exception.ExitStatus = .ok;
-    const executed = blk: {
-        // Keep context and source alive through shutdown functions and flush.
-        defer {
-            sapi.request.shutdown();
-            exit_status = phpz.globals.executor().exitStatus();
-            request.setPathTranslated(null);
-        }
-        switch (source) {
-            .code => |text| {
-                if (text.len != 0) phpz.tryEval(text, null, "Command line code") catch |err| {
-                    if (err == error.UnwindExit) {
-                        if (phpz.exception.takeUnwindExit()) |status| break :blk status == .ok;
-                    } else if (err == error.PhpException) {
-                        // Reporting can run PHP __toString(), so it needs its own boundary.
-                        zend.bailout.run(phpz.exception.report, .{.err}) catch {};
-                    }
-                    break :blk false;
-                };
-            },
-            .file => |path| {
-                const file = try zend.bailout.run(zend.FileHandle.init, .{path});
-                defer file.deinit();
-                file.setPrimaryScript(true);
-                phpz.tryExecuteScript(file) catch |err| {
-                    // PHP consumes the exit exception and returns FAILURE even
-                    // for exit(0). Bailouts and fatal errors must still fail.
-                    break :blk err == error.ScriptExecutionFailed and
-                        phpz.globals.executor().exitStatus() == .ok and
-                        !phpz.globals.compiler().ptr().unclean_shutdown;
-                };
-            },
-        }
-        break :blk true;
-    };
     // Request shutdown can append output; print only after it has completed.
     var stdout = std.Io.File.stdout().writer(init.io, &.{});
     try stdout.interface.writeAll(backend.output.items);
     try stdout.interface.flush();
     if (backend.output_error) |err| return err;
-    if (!executed or exit_status != .ok) return error.PhpScriptFailed;
+    if (!result.succeeded()) return error.PhpScriptFailed;
+}
+
+fn execute(source: Source) !void {
+    switch (source) {
+        .code => |text| if (text.len != 0) try phpz.tryEval(text, null, "Command line code"),
+        .file => |path| {
+            const file = try zend.bailout.run(zend.FileHandle.init, .{path});
+            defer file.deinit();
+            file.setPrimaryScript(true);
+            phpz.tryExecuteScript(file) catch |err| {
+                // The script runner consumes exit(0) and may still return FAILURE.
+                if (err == error.ScriptExecutionFailed and
+                    phpz.globals.executor().exitStatus() == .ok and
+                    !phpz.globals.compiler().ptr().unclean_shutdown) return;
+                return err;
+            };
+        },
+    }
 }
