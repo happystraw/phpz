@@ -3,7 +3,7 @@ const c = @import("../root.zig").c;
 const globals = @import("../globals.zig");
 const exception = @import("../exception.zig");
 const bailout = @import("bailout.zig");
-const stub = @import("../stub.zig");
+const CallArgs = @import("calls.zig").CallArgs;
 const Zval = @import("../zval.zig").Zval;
 const Array = @import("array.zig").Array;
 const Callable = @import("callable.zig").Callable;
@@ -73,21 +73,16 @@ const NativeCache = struct {
     /// Argument and return ownership follow Callable.call().
     /// Trampolines are copied by Zend for each call, so magic methods are reusable.
     pub fn call(self: *NativeCache, retval: ?*c.zval, args: anytype, named_params: ?*Array) Callable.CallError!void {
-        const info = @typeInfo(@TypeOf(args));
-        if (!(info == .@"struct" and info.@"struct".is_tuple))
-            @compileError("call: args must be a tuple, e.g. .{} or .{a, b}");
         std.debug.assert(self.isInitialized());
         if (!globals.executor().ptr().active) return error.CallFailed;
-        const n = info.@"struct".field_types.len;
-        @setEvalBranchQuota(comptime stub.declarationQuota(n));
-        var params: [n]c.zval = undefined;
-        inline for (0..n) |i| params[i] = args[i];
+        var buffer: CallArgs.Buffer(@TypeOf(args)) = undefined;
+        const params = CallArgs.init(args, &buffer);
         var discard = Zval.raw.undef;
         c.zend_call_known_fcc(
             &self.fcc,
             retval orelse &discard,
-            @intCast(n),
-            if (n == 0) null else @ptrCast(&params),
+            @intCast(params.values.len),
+            params.ptr(),
             if (named_params) |values| values.ptr() else null,
         );
         if (retval == null) Zval.raw.release(&discard);
