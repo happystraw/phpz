@@ -8,9 +8,11 @@
 
 **Custom SAPI support is experimental.** The interface may change. A Zig executable can host the PHP engine and supply input, output and request metadata. The example runs files and `-r` code without an HTTP server or thread scheduler.
 
-# [Building a standalone host]($heading.id('build'))
+The diagram follows one request in `examples/custom_sapi/src/main.zig`. `custom_sapi.withRequest` manages the indented calls.
 
-From the repository root, enter the example and supply matching PHP embed headers and libraries.
+![](/phpz/sapi-architecture.svg "Module startup (MINIT), request startup (RINIT), execution, request shutdown (RSHUTDOWN) and module shutdown (MSHUTDOWN). PHP calls Backend.write through ub_write during execution and request shutdown.")
+
+# [Building the host]($heading.id('build'))
 
 ```sh
 cd examples/custom_sapi
@@ -21,9 +23,9 @@ zig build install run-tests \
 ./zig-out/bin/custom-sapi -r 'echo custom_sapi_greeting(), PHP_EOL;'
 ```
 
-The example defaults to static PHP linkage using `libphp.a` on Unix or `php8embed.lib` on Windows. See `examples/custom_sapi` for SPC v3 build instructions. Its `run-tests` step uses the PHP CLI on `PATH` to launch host tests.
+The example links PHP statically by default (`libphp.a` on Unix, `php8embed.lib` on Windows). Match the PHP headers and library by architecture, libc, thread safety (NTS/ZTS) and debug configuration. `run-tests` requires the PHP CLI on `PATH`.
 
-With PHP 8.6 and later, enable the CLI SAPI (`--enable-cli`) when configuring embed to satisfy its link dependencies. Windows PHP 8.6 uses `TransmitFile` and also needs `-Dlink-lib=mswsock`. See `.github/scripts/test-sapi.sh` for the CI setup.
+PHP 8.6+ embed builds require `--enable-cli`. For static linking on Windows, add `-Dlink-lib=mswsock` for `TransmitFile`.
 
 | Build option | Purpose |
 | --- | --- |
@@ -35,15 +37,18 @@ With PHP 8.6 and later, enable the CLI SAPI (`--enable-cli`) when configuring em
 | `-Dwindows-zts=true` / `-Dwindows-debug=true` | Match Windows PHP thread safety and debug settings. |
 | `-Dlibc-file=...` | Supply libc and SDK path configuration. |
 
-`Phpz.addSapiExecutable()` adds the phpz module to the executable and links PHP. `Phpz.Options.shared` defaults to true, but this example sets it to false. Link modes do not fall back to each other. A statically linked PHP library can still leave the executable with dynamic dependencies. Shared builds on Windows need the matching runtime DLL.
+`Phpz.addSapiExecutable()` imports `phpz` and links PHP. `Phpz.Options.shared` defaults to `true`. The example sets it to `false`. The linker requires the selected PHP library type. Other dependencies may still link dynamically. Shared builds on Windows require the matching PHP DLL.
 
-Use separate `Phpz` instances for an extension and its host. Match headers, libraries, architecture, libc, thread safety and debug mode. See `.github/scripts/test-sapi.sh` for host link dependencies.
+Use separate `Phpz` instances for the host and extension. See `examples/custom_sapi/README.md` for SPC builds and `.github/scripts/test-sapi.sh` for platform linker flags.
 
 # [Backend and callbacks]($heading.id('backend'))
 
-`phpz.sapi.Sapi(T, options)` generates a SAPI type from compile-time callbacks. This backend assumes `std` and `phpz` have been imported.
+`phpz.sapi.Sapi(T, options)` binds callbacks at compile time. Both `name` and `ub_write` are required.
 
 ```zig
+const sapi = phpz.sapi;
+const zend = phpz.zend;
+
 const Backend = struct {
     output: std.ArrayList(u8) = .empty,
     allocator: std.mem.Allocator,
@@ -53,60 +58,113 @@ const Backend = struct {
     }
 };
 
-const Sapi = phpz.sapi.Sapi(Backend, .{
+const Sapi = sapi.Sapi(Backend, .{
     .name = "custom_sapi",
     .ub_write = Backend.write,
 });
 ```
 
-Supply `name` and `ub_write`. `Sapi.setContext(&backend)` associates the current thread's `SG(server_context)` with the backend instance. The host owns it and must keep it alive and bound through request shutdown. Make request body and cookie data available before startup.
+`custom_sapi.withRequest` stores the backend pointer (`*T`) in `SG(server_context)` and clears it after request shutdown. The `ub_write` handler retrieves it via `Sapi.context()` and calls `Backend.write`. Prepare the request body and cookies before request startup.
 
 | Callback | Contract |
 | --- | --- |
-| `ub_write(*T, []const u8) !void` | Write all bytes or return an error. Borrow the slice for the callback only. |
-| `flush(*T) !void` | Flush backend buffers. A write or flush error marks the connection aborted. PHP termination depends on `ignore_user_abort`. |
-| `send_headers(*T, *Headers) !void` | Borrow response headers, preserving order and duplicates. Errors are reported to PHP. |
-| `read_post(*T, []u8) !usize` | Fill the buffer unless the body ends. A short read means EOF. Handle transport short reads internally and never return zero for EAGAIN. |
-| `read_cookies(*T) !?[:0]u8` | Return borrowed cookie text that remains valid through request shutdown. |
-| `register_server_variables(*T, *ServerVars) !void` | Populate server variables. Access to `$_SERVER` can invoke this lazily. |
-| `activate(*T) !void` | Runs after POST prereading and cookie retrieval. |
-| `deactivate(*T) !void` | Notification after I/O cleanup and header release. It can be skipped. Errors are logged. |
-| `log_message(*T, []const u8, i32) void` | Receive a borrowed message and PHP syslog level. phpz uses −1 for callback errors. |
+| `ub_write(*T, []const u8) !void` | Write all bytes or return an error. The slice is valid only during the call. |
+| `flush(*T) !void` | Flush backend buffers. |
+| `send_headers(*T, *Headers) !void` | Send the borrowed headers in order, including duplicates. PHP receives any send failure. |
+| `read_post(*T, []u8) !usize` | Fill the buffer up to the body boundary. Short reads signal EOF. Never return zero for `EAGAIN`. |
+| `read_cookies(*T) !?[:0]u8` | Return borrowed cookie data valid through request shutdown. |
+| `register_server_variables(*T, *ServerVars) !void` | Populate `$_SERVER`, possibly on first access. |
+| `activate(*T) !void` | Runs after POST prefetch and cookie retrieval, before `RINIT`. |
+| `deactivate(*T) !void` | Runs after `RSHUTDOWN`, I/O cleanup and header release. PHP may skip it. Errors are logged only. |
+| `log_message(*T, []const u8, i32) void` | Receive a borrowed message and syslog level (`-1` for phpz callback errors). |
 
-Errors in body, cookie, server-variable and activation callbacks can trigger a bailout. Keep ownership and cleanup of essential resources in the host outside the bailout boundary. `deactivate` alone cannot ensure cleanup.
-
-In `send_headers` use `Headers.status()` and `iterator()` for the status and fields. `shouldSendDefaultContentType()` reads the default Content-Type flag without sending headers.
+A failed `ub_write` or `flush` marks the connection aborted. `ignore_user_abort` controls termination. Errors in `read_post`, `read_cookies`, `register_server_variables` or `activate` trigger a Zend bailout.
 
 # [Process and request lifecycle]($heading.id('lifecycle'))
 
-The runnable example in `src/main.zig` uses this order:
+Only one SAPI can be active per process. TSRM calls are no-ops under NTS.
 
-1. Call `try phpz.tsrm.startup()`, then `phpz.zend.signal.startup()`.
-2. Initialize the SAPI with `var host = Sapi.init(config)`. Schedule module shutdown only after module startup succeeds.
-3. Call `try host.startup(&addon_module)`. Pass null for no additional module.
-4. Bind `Sapi.setContext(&backend)`, set request metadata and call `try phpz.sapi.request.startup()`.
-5. Execute PHP in the request. Release script handles and temporary PHP values, then call `phpz.sapi.request.shutdown()` on the same thread.
-6. Shutdown can execute user functions and produce output. After it completes, read the final exit status, clear the context and release the backend.
-7. After all requests and worker threads finish, call `host.shutdown()`, `host.deinit()` and `phpz.tsrm.shutdown()` in that order.
+```zig
+try phpz.tsrm.startup();
+defer phpz.tsrm.shutdown();
 
-Only one SAPI can be active per process. Keep the instance alive through `deinit()` and the INI text and additional module entry alive through module shutdown. Do not move the instance while holding `host.ptr()`.
+zend.signal.startup();
 
-Schedule request shutdown only after successful request startup. Failed startup can leave partial engine state. Terminate the host and clean up modules, SAPI and TSRM while borrowed resources remain valid. Do not retry or serve subsequent requests with that runtime.
+var custom_sapi = Sapi.init(.{
+    .ini_ignore = true,
+    .ini_ignore_cwd = true,
+    .info_format = .text,
+    .ini_entries = "display_errors=0\nlog_errors=1\n",
+});
+defer custom_sapi.deinit();
 
-TSRM wrappers do nothing under NTS. ZTS workers call `tsrm.initThread()` before accessing PHP and `tsrm.freeThread()` after finishing requests and cleaning up. ZTS neither schedules threads nor allows sharing request zvals or migrating requests across threads.
+try custom_sapi.startup(&addon_module);
+defer custom_sapi.shutdown();
+```
+
+PHP invokes registered [extension hooks]($link.page('reference/registration/module').ref('lifecycle-hooks')). The example module `custom_sapi_app` defines none.
+
+| Phase | Trigger | Hook | Module field |
+| --- | --- | --- | --- |
+| Module startup | `custom_sapi.startup(&addon_module)` | `MINIT` | `module_startup_fn` |
+| Request startup | `sapi.request.startup()` | `RINIT` | `request_startup_fn` |
+| Request shutdown | `sapi.request.shutdown()` | `RSHUTDOWN` | `request_shutdown_fn` |
+| Module shutdown | `custom_sapi.shutdown()` | `MSHUTDOWN` | `module_shutdown_fn` |
+
+`custom_sapi.withRequest` manages request startup and shutdown. Before `RSHUTDOWN`, PHP runs registered shutdown functions, calls destructors and flushes output buffers.
+
+Keep `ini_entries` and `addon_module` alive through `custom_sapi.shutdown()`. Do not move the instance while holding the pointer returned by `custom_sapi.ptr()`.
+
+Requests and their zvals are thread-local. Under ZTS, additional workers call `phpz.tsrm.initThread()` before their first request and `phpz.tsrm.freeThread()` before exiting. Finish all requests and workers before `custom_sapi.shutdown()`.
+
+## [Request execution]($heading.id('with-request'))
+
+Call `withRequest` on the started SAPI instance. Each request can use a different backend. The callback runs after `RINIT` and must return `void` or `!void`. Pass its arguments as a tuple.
+
+```zig
+const result = try custom_sapi.withRequest(&backend, .{
+    .path_translated = switch (source) {
+        .file => |path| path,
+        .code => null,
+    },
+}, execute, .{source});
+```
+
+PHP may call `ub_write` during request shutdown. After `withRequest` returns, read `backend.output` and check backend I/O errors separately.
+
+Release owned PHP values in the callback. A Zend bailout can bypass callback `defer` statements and skip `deactivate`. Release native resources in the host outside the bailout boundary.
+
+| `RequestResult` | Semantics |
+| --- | --- |
+| `failure` | `null`, a callback error, `error.PhpException` or `error.ZendBailout` |
+| `exit_status` | PHP exit status after shutdown. `withRequest` clears pending `exit` / `die` signals. |
+| `succeeded()` | `failure == null and exit_status == .ok`. Checks execution only. |
+
+A callback bailout sets `failure` to `error.ZendBailout`. If a Zig callback error and a PHP exception coexist, `failure` retains the callback error and PHP still reports the exception. A pending exception alone sets `failure` to `error.PhpException`.
+
+| `withRequest` error | Condition |
+| --- | --- |
+| `error.RequestAlreadyActive` | The current thread has an active request or a bound context. |
+| `error.RequestStartupFailed` | Startup failed. phpz skips the callback and request shutdown. |
+| `error.RequestShutdownFailed` | A bailout escaped `php_request_shutdown()`. |
+
+If request startup or shutdown fails, stop accepting requests, join all workers and shut down PHP. Keep the backend and borrowed strings alive through teardown.
 
 # [Request and response]($heading.id('request-and-response'))
 
-Use `phpz.globals.sapi().requestInfo()` to set the method, URI, script path, query string, content type and length. String setters **borrow** their input. Keep its storage valid through request shutdown.
+`phpz.sapi.RequestOptions` accepts `method`, `request_uri`, `path_translated`, `query_string`, `content_type` and `content_length`. Access the underlying view with `phpz.globals.sapi().requestInfo()`. Strings are borrowed through request shutdown.
 
-Activation resets some fields. Call `setProtocol()` from the activation callback and `setNoHeaders()` there or after request startup.
+PHP resets the protocol and `no_headers` during activation. Set both in `activate` with `setProtocol()` and `setNoHeaders()`. You can also call `setNoHeaders()` after startup.
 
-Use `sapi.addHeader()`, `replaceHeader()`, `deleteHeader()`, `deleteAllHeaders()`, `setResponseCode()`, `sendHeaders()` and `requestTime()` within the request. Header operations copy input bytes and may bail out. `sapi.flush()` calls the SAPI flush hook without draining PHP's output buffers.
+- `Headers.status()` and `iterator()` expose the response status and fields. `shouldSendDefaultContentType()` reads the default Content-Type flag.
+- `sapi.addHeader()`, `replaceHeader()`, `deleteHeader()` and `deleteAllHeaders()` modify headers. PHP copies input bytes. Header operations may bail out.
+- `setResponseCode()` sets the status. `sendHeaders()` sends headers.
+- `sapi.flush()` invokes the backend flush hook without draining PHP output buffers. `sapi.requestTime()` returns the Unix timestamp in seconds.
 
-`ServerVars.registerVariableSafe()` copies the string and normalizes the name according to PHP rules. `registerVariableEx()` and `registerKnownVariable()` consume the input zval contents without clearing the source. The latter requires a valid name and cannot be used for the cookie array. See its source contract.
+`ServerVars.registerVariableSafe()` copies the string and normalizes the name. `registerVariableEx()` and `registerKnownVariable()` consume the zval contents without clearing the source. Copy borrowed values or increment their reference counts before transfer. `registerKnownVariable()` skips name parsing, requires a valid name and excludes cookie arrays.
 
-# [Additional modules and execution results]($heading.id('module-and-execution'))
+# [Additional modules and script execution]($heading.id('module-and-execution'))
 
-`phpz.initModuleEntry()` creates a module entry without exporting a dynamic load symbol. Pass it at PHP module startup to register functions and classes built into the host. Shared extensions use `phpz.module()`.
+Create a built-in module with `phpz.initModuleEntry()` and register it with `custom_sapi.startup(&addon_module)`. Shared extensions use `phpz.module()`.
 
-Use `tryEval()` for code and `tryExecuteScript()` for files. Their exception, bailout and `exit(0)` behavior differs, and shutdown can fail. See [Executing PHP code and scripts]($link.page('reference/runtime/scripts')). The example tests file and `-r` execution, exceptions, fatal errors, exit and shutdown. HTTP backends require separate testing.
+The example uses `phpz.tryEval()` for nonempty `-r` code and `phpz.tryExecuteScript()` for files. See [Executing PHP code and scripts]($link.page('reference/runtime/scripts')) for exception and `exit(0)` semantics.

@@ -1,28 +1,64 @@
 # Custom SAPI
 
-A standalone PHP host that runs a script file or `-r` code and registers
-`custom_sapi_greeting(): string` as a built-in function. The implementation is in
-[src/main.zig](src/main.zig).
+[custom-sapi](src/main.zig) embeds PHP, executes files or `-r` code and
+registers the built-in function `custom_sapi_greeting(): string`.
 
-## Build and run
+## SAPI lifecycle
 
-Provide a PHP embed library and matching headers. Architecture, libc, thread
-safety (NTS/ZTS) and debug mode must match the PHP build.
+[main.zig](src/main.zig) starts PHP, runs one request and shuts PHP down.
+`custom_sapi.withRequest` manages the indented calls. The last three calls run via `defer`.
 
-PHP is linked **statically by default**: `libphp.a` on Linux/macOS or
-`php8embed.lib` on Windows. To build one with SPC v3, run from its checkout:
+```text
+phpz API                                   PHP runtime               Extensions
+phpz.tsrm.startup()
+zend.signal.startup()
+Sapi.init(...)                          -> sapi_startup()
+custom_sapi.startup(&addon_module)      -> php_module_startup()   -> MINIT
+custom_sapi.withRequest(&backend, ..., execute, .{source})
+  |-- Sapi.setContext(backend)          -> SG(server_context) = backend
+  |-- sapi.request.startup()            -> php_request_startup()  -> RINIT
+  |-- execute(source)
+  |     |-- phpz.tryEval(...)           -> zend_eval_stringl()
+  |     or
+  |     '-- phpz.tryExecuteScript(file) -> php_execute_script()
+  |
+  |     During execution and request shutdown
+  |     Backend.write <- ub_write <- PHP output
+  |
+  |-- sapi.request.shutdown()           -> php_request_shutdown() -> RSHUTDOWN
+  '-- Sapi.setContext(null)             -> SG(server_context) = NULL
+custom_sapi.shutdown()                  -> php_module_shutdown()  -> MSHUTDOWN
+custom_sapi.deinit()                    -> sapi_shutdown()
+phpz.tsrm.shutdown()
+```
+
+PHP invokes registered extension hooks. `custom_sapi_app` defines none.
+
+`ub_write` uses the backend bound to `SG(server_context)`. Read `backend.output`
+after `custom_sapi.withRequest` returns to include output from shutdown functions.
+
+## Build
+
+Match PHP embed headers and libraries by architecture, libc, thread safety
+(NTS/ZTS) and debug configuration. The default linkage is static (`libphp.a`
+on Unix, `php8embed.lib` on Windows).
+
+### Static PHP with SPC v3
+
+Run from the SPC checkout.
 
 ```sh
 php bin/spc build:php bcmath --build-embed
 php bin/spc spc-config bcmath --with-packages=php --libs-only-deps
 ```
 
-Add `--enable-zts` for ZTS. Use an MSVC developer shell on Windows. For Linux
-Docker builds, use SPC's `bin/spc-alpine-docker` wrapper and export `buildroot`.
+Add `--enable-zts` for ZTS. Use an MSVC developer shell on Windows.
+For Alpine Docker builds, export `buildroot` and use `bin/spc-alpine-docker`.
 
-From this example directory, build against that library. Add the dependencies
-reported by `spc-config` using `-Dlink-lib=NAME` for each library and
-`-Dlink-framework=NAME` for each macOS framework:
+### Host executable
+
+Run from `examples/custom_sapi`. Pass each dependency from `spc-config` via
+`-Dlink-lib=NAME` or `-Dlink-framework=NAME`.
 
 ```sh
 zig build install run-tests \
@@ -32,102 +68,46 @@ zig build install run-tests \
 ./zig-out/bin/custom-sapi -r 'echo custom_sapi_greeting(), PHP_EOL;'
 ```
 
-Additional options:
+| Option | Purpose |
+| --- | --- |
+| `-Dshared=true` | Link shared PHP. On Unix, configure PHP with `--enable-embed=shared`. On Windows, place matching DLLs beside the executable. |
+| `-Dtarget=...` | Match the PHP target, e.g. `x86_64-linux-musl` or `x86_64-windows-msvc`. |
+| `-Dwindows-zts=true`, `-Dwindows-debug=true` | Match the Windows PHP build. |
+| `-Dlibc-file=...` | Set libc and SDK paths. |
+| `-Dforce-undefined-symbol=NAME` | Retain a static library symbol. Repeat as needed. |
 
-- `-Dshared=true`: link a shared PHP library. On Unix, build PHP with
-  `--enable-embed=shared`; on Windows, use matching runtime and development
-  packages and place their DLLs beside `custom-sapi.exe`.
-- `-Dtarget=x86_64-linux-musl`: match an x86_64 musl PHP build.
-- `-Dtarget=x86_64-windows-msvc`: target Windows. Set `-Dwindows-zts=true`,
-  `-Dwindows-debug=true` and `-Dlibc-file=...` as needed for the PHP/toolchain build.
-  The pinned SPC Windows build uses the PHP source directory as `php-include-dir`.
-- `-Dforce-undefined-symbol=NAME`: retain a symbol from a static library.
-  This option, `link-lib` and `link-framework` can be repeated.
+SPC static builds on Windows use the PHP source tree as `php-include-dir`.
+See the [CI script](../../.github/scripts/test-sapi.sh) for platform linker flags.
 
-PHP linking does not fall back between static and dynamic modes. Static PHP does
-not imply a fully static executable. See the [CI script](../../.github/scripts/test-sapi.sh)
-for complete platform-specific arguments.
+## Request result
 
-## Lifecycle and ownership
+- `result.failure` records a callback error, `error.PhpException` or `error.ZendBailout`.
+  PHP still reports pending exceptions when the callback returns another error.
+- `result.exit_status` is the PHP exit code after request shutdown.
+- `result.succeeded()` requires `failure == null` and `exit_status == .ok`.
+  Check `backend.output_error` separately, including after shutdown writes.
 
-[src/main.zig](src/main.zig) shows the startup order and matching cleanup:
+A Zend bailout can bypass `defer` in the callback and skip `deactivate`.
+Keep mandatory cleanup in the host. If request startup or shutdown fails,
+stop all workers and keep the backend and borrowed strings alive through PHP teardown.
 
-1. Start TSRM with `phpz.tsrm.startup()` and initialize Zend signals with
-   `phpz.zend.signal.startup()`.
-2. Call `Sapi.init(config)`, then `sapi.startup(&addon_module)` to start PHP.
-   Pass `null` if no additional module is needed.
-3. Bind the backend with `Sapi.setContext(&backend)`, prepare request metadata,
-   and call `phpz.sapi.request.startup()`. Execute PHP, shut down the request on
-   the same thread, then clear the context with `Sapi.setContext(null)`.
-4. After all requests and worker threads finish, call `sapi.shutdown()`,
-   `sapi.deinit()` and `phpz.tsrm.shutdown()`.
+## Script execution
 
-Only one SAPI may be active per process. Keep the SAPI instance alive until
-`deinit()`, and the INI text and `initModuleEntry()` storage alive through module
-shutdown. The additional module is selected at startup. `initModuleEntry()`
-does not export a dynamic-extension loader entry point.
-
-The backend and borrowed request strings must outlive request shutdown, which
-can still run PHP callbacks and produce output. Mandatory host cleanup belongs
-outside bailout boundaries; `deactivate` is not a guaranteed destructor.
-
-Install module/request shutdown defers only after their corresponding startup
-succeeds. A failed request startup can leave partial PHP state: tear down the
-host, preserving borrowed resources through cleanup, rather than retrying.
-
-## Execution and errors
-
-Use these APIs inside an active request:
-
-| Input | API | Behavior |
+| Input | API | PHP behavior |
 | --- | --- | --- |
-| Code without `<?php` | `phpz.tryEval(code, null, name)` | Leaves ordinary exceptions pending as `error.PhpException` and exit/die as `error.UnwindExit`; `name` identifies diagnostics. |
-| Script file | `phpz.tryExecuteScript(file)` | Uses PHP's script runner, which reports exceptions and returns `error.ScriptExecutionFailed` for internally caught failures. |
+| `-r` code without `<?php` | `phpz.tryEval` | Leaves exceptions and exit signals pending for `withRequest`. |
+| File | `phpz.tryExecuteScript` | Reports exceptions internally. Even `exit(0)` can return `error.ScriptExecutionFailed`. |
 
-For a file, initialize `zend.FileHandle` inside `zend.bailout.run`, set
-`setPrimaryScript(true)`, and call `deinit()` before request shutdown. The handle
-copies the filename and opens the file lazily; initialization can itself bail out.
+[execute](src/main.zig) checks both the exit status and `CG(unclean_shutdown)`
+before accepting a script failure as `exit(0)`. It releases the primary
+`zend.FileHandle` before request shutdown.
 
-`phpz.exception.takeUnwindExit()` consumes a pending `exit`/`die` signal and returns
-`?phpz.exception.ExitStatus` (`.ok = 0`, with unnamed exit codes preserved). It leaves
-ordinary exceptions untouched. PHP's file runner can return failure even for
-`exit(0)`; follow the status and fatal-error checks in the example. Check the
-final exit status after request shutdown, which can also fail.
+## Tests
 
-Both `try` APIs catch escaping bailouts as `error.ZendBailout`; after one, finish
-request shutdown instead of continuing PHP execution. The lower-level `eval`
-and `executeScript` do not add this outer boundary. Exception reporting needs
-its own boundary because it can execute PHP code. A bailout skips Zig defers
-inside the boundary.
+`zig build run-tests` runs both suites.
 
-To evaluate an expression, pass a pointer to a `Zval` initialized to PHP undef
-instead of `null` to `tryEval`. PHP wraps the code as `return <code>;`; release
-the result before request shutdown.
+- [run.php](tests/run.php) requires `php` on `PATH` and checks stdout, stderr and exit status.
+- [requests.zig](tests/requests.zig) checks metadata, sequential requests, rejection of nested requests, ZTS isolation, error propagation and startup failure.
 
-## Callbacks
-
-This example implements `ub_write` and buffers output until request shutdown.
-It must write all bytes or return an error. `ub_write` and `flush` errors mark
-the connection aborted; `ignore_user_abort` controls PHP termination.
-
-For HTTP backends, prepare body and cookie state before request startup: PHP may
-read them before `activate`. `read_post` must fill the buffer unless the request
-body ends; a short read means EOF. Handle transport short reads internally and
-respect the request-body boundary. See [sapi.Options](../../src/sapi.zig) for
-callback ownership and error contracts.
-
-## Tests and API changes
-
-`zig build run-tests` uses a PHP CLI available as `php` to launch the host and
-check output, errors and exit status. Reuse the PHP paths and link options from
-your build. The suite covers file/`-r` execution, shutdown, fatal errors and exits;
-it does not exercise an HTTP backend.
-
-After editing [custom_sapi.stub.php](custom_sapi.stub.php), regenerate arginfo:
-
-```sh
-zig build gen-stub
-```
-
-Update the Zig bindings in `src/main.zig` and rebuild against the same PHP
-configuration.
+After editing [custom_sapi.stub.php](custom_sapi.stub.php), run
+`zig build gen-stub`, update the Zig bindings and rebuild.

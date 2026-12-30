@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 734" role="img" aria-labelledby="title desc">
+  <title id="title">Custom SAPI lifecycle</title>
+  <desc id="desc">The host initializes TSRM, Zend signals and the SAPI, then starts PHP (MINIT). custom_sapi.withRequest binds the backend, starts a request (RINIT), calls execute for code or a file, shuts down the request (RSHUTDOWN) and unbinds the backend. During execution and request shutdown, PHP sends output through ub_write to Backend.write. The host shuts down PHP (MSHUTDOWN), the SAPI and TSRM.</desc>
+  <style>
+    svg { font: 16px ui-monospace, monospace; fill: #242429; }
+    .panel { fill: #fafafa; stroke: #d9d9dc; }
+    .request { fill: #fff6e7; stroke: #edcf98; }
+    .caption { font: 600 15px system-ui, sans-serif; }
+    .heading { font: bold 18px system-ui, sans-serif; }
+    .hook { font-weight: bold; fill: #875600; }
+    .line { fill: none; stroke: #85858e; stroke-width: 1.6; }
+    .step { fill: #62626b; }
+    .active { fill: #d68700; }
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #fffff5; }
+      .panel { fill: #202127; stroke: #414147; }
+      .request { fill: #302719; stroke: #805d27; }
+      .hook { fill: #f7ba58; }
+      .line { stroke: #9999a3; }
+      .step { fill: #bcbcc3; }
+      .active { fill: #efa625; }
+    }
+  </style>
+  <defs>
+    <path id="arrow" class="line" d="M0 0h26m-6-6 6 6-6 6"/>
+    <circle id="dot" class="step" r="4"/>
+  </defs>
+  <rect class="panel" x="1" y="1" width="822" height="732" rx="14"/>
+  <g class="heading">
+    <text x="47" y="39">phpz API</text>
+    <text x="419" y="39">PHP runtime</text>
+    <text x="687" y="39">Extensions</text>
+  </g>
+
+  <!-- Process startup. -->
+  <path class="line" d="M25 83V702m-5-6 5 6 5-6"/>
+  <use href="#dot" x="25" y="83"/>
+  <text x="47" y="89">phpz.tsrm.startup()</text>
+  <use href="#dot" x="25" y="118"/>
+  <text x="47" y="124">zend.signal.startup()</text>
+  <use href="#dot" x="25" y="153"/>
+  <text x="47" y="159">Sapi.init(...)</text>
+  <use href="#arrow" x="382" y="153"/>
+  <text x="419" y="159">sapi_startup()</text>
+  <use href="#dot" x="25" y="188"/>
+  <text x="47" y="194">custom_sapi.startup(&amp;addon_module)</text>
+  <use href="#arrow" x="382" y="188"/>
+  <text x="419" y="194">php_module_startup()</text>
+  <use href="#arrow" x="644" y="188"/>
+  <text x="687" y="194" class="hook">MINIT</text>
+
+  <!-- Calls within custom_sapi.withRequest. -->
+  <rect class="request" x="42" y="216" width="766" height="375" rx="10"/>
+  <circle class="active" cx="25" cy="241" r="6"/>
+  <text x="58" y="247" font-weight="bold">custom_sapi.withRequest(&amp;backend, ..., execute, .{source})</text>
+  <path class="line" d="M65 261V564h12M65 278h12M65 315h12M65 351h12M65 527h12M91 363v18h11M91 407v4h11"/>
+  <text x="85" y="284">Sapi.setContext(backend)</text>
+  <use href="#arrow" x="382" y="278"/>
+  <text x="419" y="284">SG(server_context) = backend</text>
+  <text x="85" y="321">sapi.request.startup()</text>
+  <use href="#arrow" x="382" y="315"/>
+  <text x="419" y="321">php_request_startup()</text>
+  <use href="#arrow" x="644" y="315"/>
+  <text x="687" y="321" class="hook">RINIT</text>
+  <text x="85" y="357">execute(source)</text>
+  <text x="110" y="387">phpz.tryEval(...)</text>
+  <use href="#arrow" x="382" y="381"/>
+  <text x="419" y="387">zend_eval_stringl()</text>
+  <text x="91" y="401" text-anchor="middle" font-size="14">or</text>
+  <text x="110" y="417">phpz.tryExecuteScript(file)</text>
+  <use href="#arrow" x="382" y="411"/>
+  <text x="419" y="417">php_execute_script()</text>
+
+  <!-- PHP can call the backend during execution and shutdown. -->
+  <rect class="panel" x="85" y="432" width="701" height="66" rx="7"/>
+  <text x="110" y="455" class="caption">During execution and request shutdown</text>
+  <text x="110" y="482">Backend.write</text>
+  <use href="#arrow" transform="translate(290 476) scale(-1 1)"/>
+  <text x="309" y="482">ub_write</text>
+  <use href="#arrow" transform="translate(439 476) scale(-1 1)"/>
+  <text x="458" y="482">PHP output</text>
+
+  <text x="85" y="533">sapi.request.shutdown()</text>
+  <use href="#arrow" x="382" y="527"/>
+  <text x="419" y="533">php_request_shutdown()</text>
+  <use href="#arrow" x="644" y="527"/>
+  <text x="687" y="533" class="hook">RSHUTDOWN</text>
+  <text x="85" y="570">Sapi.setContext(null)</text>
+  <use href="#arrow" x="382" y="564"/>
+  <text x="419" y="570">SG(server_context) = NULL</text>
+
+  <!-- Deferred calls in execution order. -->
+  <use href="#dot" x="25" y="627"/>
+  <text x="47" y="633">custom_sapi.shutdown()</text>
+  <use href="#arrow" x="382" y="627"/>
+  <text x="419" y="633">php_module_shutdown()</text>
+  <use href="#arrow" x="644" y="627"/>
+  <text x="687" y="633" class="hook">MSHUTDOWN</text>
+  <use href="#dot" x="25" y="662"/>
+  <text x="47" y="668">custom_sapi.deinit()</text>
+  <use href="#arrow" x="382" y="662"/>
+  <text x="419" y="668">sapi_shutdown()</text>
+  <text x="47" y="703">phpz.tsrm.shutdown()</text>
+</svg>

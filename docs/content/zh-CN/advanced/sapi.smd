@@ -8,9 +8,11 @@
 
 **SAPI 为实验性支持**，接口可能调整。它让 Zig 可执行程序承载 PHP 引擎并提供输入、输出和请求信息。示例支持脚本和 `-r` 代码，不包含 HTTP 服务器或线程调度器。
 
-# [构建独立宿主]($heading.id('build'))
+下图按 `examples/custom_sapi/src/main.zig` 的执行顺序展示单次请求，缩进部分由 `custom_sapi.withRequest` 管理。
 
-从仓库根目录进入示例，提供匹配的 PHP embed 库和头文件：
+![](/phpz/sapi-architecture.svg "模块启动（MINIT）、请求启动（RINIT）、脚本执行、请求关闭（RSHUTDOWN）、模块关闭（MSHUTDOWN）。脚本执行和请求关闭期间，PHP 通过 ub_write 调用 Backend.write。")
+
+# [构建宿主]($heading.id('build'))
 
 ```sh
 cd examples/custom_sapi
@@ -21,29 +23,32 @@ zig build install run-tests \
 ./zig-out/bin/custom-sapi -r 'echo custom_sapi_greeting(), PHP_EOL;'
 ```
 
-示例默认静态链接 PHP：Unix 使用 `libphp.a`，Windows 使用 `php8embed.lib`。可用 SPC v3 构建 embed 库，完整准备命令见 `examples/custom_sapi`。`run-tests` 需要 PATH 中的 PHP CLI 来启动宿主测试。
+示例默认静态链接 PHP 嵌入库（Unix 为 `libphp.a`，Windows 为 `php8embed.lib`）。头文件与库的目标架构、libc、线程安全模式（NTS/ZTS）和调试配置须一致。`run-tests` 依赖 `PATH` 中的 PHP CLI。
 
-PHP 8.6 起，用 `configure` 构建 embed 时需要同时启用 CLI SAPI（`--enable-cli`），否则链接缺少相关符号；Windows 8.6 还使用 `TransmitFile`，需要通过 `-Dlink-lib=mswsock` 追加 `mswsock`，CI 的 `.github/scripts/test-sapi.sh` 中有对应处理。
+构建 PHP 8.6 及以上版本的嵌入库时须启用 `--enable-cli`。Windows 静态链接时加 `-Dlink-lib=mswsock` 以解析 `TransmitFile`。
 
 | 构建选项 | 用途 |
 | --- | --- |
-| `-Dshared=true` | 链接共享 PHP 库；Unix PHP 可通过 `--enable-embed=shared` 构建 |
-| `-Dlink-lib=NAME` | 添加传递依赖库，可重复 |
-| `-Dlink-framework=NAME` | 添加 macOS framework，可重复 |
+| `-Dshared=true` | 动态链接 PHP。Unix 下通过 `--enable-embed=shared` 构建 |
+| `-Dlink-lib=NAME` | 追加传递依赖库，可重复 |
+| `-Dlink-framework=NAME` | 追加 macOS 框架，可重复 |
 | `-Dforce-undefined-symbol=NAME` | 保留静态库符号，可重复 |
 | `-Dtarget=...` | 匹配 PHP 库的目标架构与 libc |
-| `-Dwindows-zts=true` / `-Dwindows-debug=true` | 匹配 Windows PHP 的线程与 Debug 配置 |
+| `-Dwindows-zts=true` / `-Dwindows-debug=true` | 匹配 Windows PHP 的线程安全模式和调试配置 |
 | `-Dlibc-file=...` | 指定 libc/SDK 路径配置 |
 
-底层 `Phpz.addSapiExecutable()` 将 `phpz` 模块接入可执行程序并链接 PHP。`Phpz.Options.shared` 默认 true，而此示例的 `build.zig` 将默认值设为 false；静态与动态链接不会互相回退。静态链接 PHP 不等于整个可执行文件完全静态。Windows 共享模式还需提供匹配的运行时 DLL。
+`Phpz.addSapiExecutable()` 导入 `phpz` 并链接 PHP。`Phpz.Options.shared` 默认为 `true`，示例设为 `false`。链接器仅查找指定类型的 PHP 库。其他依赖可动态链接。Windows 动态链接需匹配的 PHP DLL。
 
-扩展与宿主应使用不同的 `Phpz` 实例。头文件、库、架构、libc、NTS/ZTS、Debug 配置必须一致，宿主链接依赖见 `.github/scripts/test-sapi.sh`。
+宿主与扩展各用一个 `Phpz` 实例。SPC 构建步骤见 `examples/custom_sapi/README.md`，平台链接参数见 `.github/scripts/test-sapi.sh`。
 
 # [后端与回调]($heading.id('backend'))
 
-`phpz.sapi.Sapi(T, options)` 按编译期回调生成 SAPI 类型。后端定义片段（已导入 `std` 和 `phpz`）：
+`phpz.sapi.Sapi(T, options)` 在编译期绑定回调。`name` 和 `ub_write` 必填。
 
 ```zig
+const sapi = phpz.sapi;
+const zend = phpz.zend;
+
 const Backend = struct {
     output: std.ArrayList(u8) = .empty,
     allocator: std.mem.Allocator,
@@ -53,60 +58,113 @@ const Backend = struct {
     }
 };
 
-const Sapi = phpz.sapi.Sapi(Backend, .{
+const Sapi = sapi.Sapi(Backend, .{
     .name = "custom_sapi",
     .ub_write = Backend.write,
 });
 ```
 
-`name` 和 `ub_write` 必填。`Sapi.setContext(&backend)` 把当前线程的 `SG(server_context)` 绑定到 `T`，回调通过该指针访问后端。后端由宿主管理，必须保持绑定并存活到请求关闭结束；请求启动前就要准备好 body 和 cookie 数据。
+`custom_sapi.withRequest` 将 `*T` 绑定到 `SG(server_context)`，请求关闭后解绑。`ub_write` 通过 `Sapi.context()` 获取后端并调用 `Backend.write`。请求体和 Cookie 须在请求启动前就绪。
 
-| 回调 | 约定 |
+| 回调 | 契约 |
 | --- | --- |
-| `ub_write(*T, []const u8) !void` | 写完全部字节或报错；切片只在回调内有效 |
-| `flush(*T) !void` | 刷出后端缓冲区；与写入失败一样，错误将连接标记为中断，PHP 是否终止取决于 `ignore_user_abort` |
-| `send_headers(*T, *Headers) !void` | 借用响应头视图；迭代时保留顺序和重复字段，错误报告给 PHP |
-| `read_post(*T, []u8) !usize` | 除 body 结束外必须填满；短读表示 EOF，传输短读需内部处理，不能用 0 表示 EAGAIN |
-| `read_cookies(*T) !?[:0]u8` | 返回借用的 cookie 文本，保持到请求关闭结束 |
-| `register_server_variables(*T, *ServerVars) !void` | 填充服务器变量，可能在访问 `$_SERVER` 时延迟执行 |
-| `activate(*T) !void` | POST 预读取和 cookie 读取之后调用 |
-| `deactivate(*T) !void` | 输入、输出清理后的通知，响应头已释放；可能被跳过，错误仅记录日志 |
-| `log_message(*T, []const u8, i32) void` | 接收借用的消息和 PHP syslog 级别；phpz 回调错误使用 -1 |
+| `ub_write(*T, []const u8) !void` | 写入全部字节或返回错误。切片仅在回调期间有效 |
+| `flush(*T) !void` | 刷新后端缓冲区 |
+| `send_headers(*T, *Headers) !void` | 发送响应头，保留顺序和重复字段。视图仅在回调期间有效，失败时通知 PHP |
+| `read_post(*T, []u8) !usize` | 读满缓冲区或读至请求体末尾。短读表示 EOF，遇到 `EAGAIN` 时不得返回 0 |
+| `read_cookies(*T) !?[:0]u8` | 返回借用的 Cookie 字符串，须保持有效至请求关闭完成 |
+| `register_server_variables(*T, *ServerVars) !void` | 填充 `$_SERVER`，可能延迟至首次访问 |
+| `activate(*T) !void` | 在预读 POST 数据、读取 Cookie 后执行，早于 `RINIT` |
+| `deactivate(*T) !void` | 在 `RSHUTDOWN`、I/O 清理和响应头释放后执行。可能跳过，错误仅记日志 |
+| `log_message(*T, []const u8, i32) void` | 接收借用的消息和 syslog 级别。phpz 回调错误使用 `-1` |
 
-`read_post`、cookie、服务器变量和 activate 的错误可能引发 bailout。`deactivate` 不是可靠析构器；宿主必须在 PHP bailout 边界外拥有并释放必需的资源。
-
-`send_headers` 中用 `Headers.status()` 和 `iterator()` 读取状态码与头字段；`shouldSendDefaultContentType()` 查询默认 Content-Type 标记，本身不发送头。
+`ub_write` 或 `flush` 失败会将连接标记为中断。`ignore_user_abort` 控制 PHP 是否终止执行。`read_post`、`read_cookies`、`register_server_variables` 或 `activate` 失败会触发 Zend bailout。
 
 # [进程与请求生命周期]($heading.id('lifecycle'))
 
-完整可运行代码以示例 `src/main.zig` 为准，顺序如下：
+每个进程只能有一个活动的 SAPI 实例。NTS 下 TSRM 调用为空操作。
 
-1. `try phpz.tsrm.startup()`，再 `phpz.zend.signal.startup()`。
-2. `var host = Sapi.init(config)` 初始化 SAPI；成功启动 PHP 模块后才安排模块 shutdown。
-3. `try host.startup(&addon_module)`；没有附加模块时传 null。
-4. `Sapi.setContext(&backend)`，设置请求元数据，再 `try phpz.sapi.request.startup()`。
-5. 在当前请求执行 PHP，释放脚本句柄和临时 PHP 值，再在同一线程执行 `phpz.sapi.request.shutdown()`。
-6. 请求关闭仍可执行 PHP shutdown 函数并产生输出；完成后读取最终退出状态、清除上下文，再释放后端资源。
-7. 所有请求与工作线程结束后，依次 `host.shutdown()`、`host.deinit()`、`phpz.tsrm.shutdown()`。
+```zig
+try phpz.tsrm.startup();
+defer phpz.tsrm.shutdown();
 
-每个进程只能有一个活动 SAPI。SAPI 实例须保持有效直到 `deinit()`。INI 文本和传给 `startup()` 的 `phpz.ModuleEntry` 结构体须保持有效直到模块关闭结束。不要在持有 `host.ptr()` 时移动实例。
+zend.signal.startup();
 
-只有请求 startup 成功后才安排 request shutdown。请求启动失败可能留下部分 PHP 状态，应结束宿主并清理模块、SAPI、TSRM，清理期间保持借用资源有效；不能重试或继续服务后续请求。
+var custom_sapi = Sapi.init(.{
+    .ini_ignore = true,
+    .ini_ignore_cwd = true,
+    .info_format = .text,
+    .ini_entries = "display_errors=0\nlog_errors=1\n",
+});
+defer custom_sapi.deinit();
 
-NTS 下 TSRM 包装为空操作。ZTS 工作线程在访问 PHP 前调用 `tsrm.initThread()`，结束其请求并释放线程资源后调用 `tsrm.freeThread()`。ZTS 不允许共享请求内的 zval 或让请求跨线程迁移，也不自动提供调度。
+try custom_sapi.startup(&addon_module);
+defer custom_sapi.shutdown();
+```
 
-# [请求信息与响应]($heading.id('request-and-response'))
+PHP 自动调用已注册的[扩展钩子]($link.page('reference/registration/module').ref('lifecycle-hooks'))。示例模块 `custom_sapi_app` 未配置这些钩子。
 
-通过 `phpz.globals.sapi().requestInfo()` 取得请求视图，设置 method、URI、脚本路径、query string、content type 和 length。字符串 setter **只借用**，不复制或释放存储，需保持到请求关闭结束。
+| 阶段 | 触发调用 | 扩展钩子 | 模块字段 |
+| --- | --- | --- | --- |
+| 模块启动 | `custom_sapi.startup(&addon_module)` | `MINIT` | `module_startup_fn` |
+| 请求启动 | `sapi.request.startup()` | `RINIT` | `request_startup_fn` |
+| 请求关闭 | `sapi.request.shutdown()` | `RSHUTDOWN` | `request_shutdown_fn` |
+| 模块关闭 | `custom_sapi.shutdown()` | `MSHUTDOWN` | `module_shutdown_fn` |
 
-PHP 激活请求时会重置部分字段：`setProtocol()` 应在 activate 回调中调用；`setNoHeaders()` 在 activate 或请求 startup 完成后设置。
+`custom_sapi.withRequest` 管理请求启动和关闭。`RSHUTDOWN` 前，PHP 依次执行已注册的关闭函数、调用析构函数并刷新输出缓冲区。
 
-当前请求可使用 `sapi.addHeader()`、`replaceHeader()`、`deleteHeader()`、`deleteAllHeaders()`、`setResponseCode()`、`sendHeaders()` 和 `requestTime()`。头操作复制输入字节，可能触发 bailout；`sapi.flush()` 只调用 SAPI flush 钩子，不负责清空 PHP 输出缓冲。
+`ini_entries` 和 `addon_module` 须保持有效至 `custom_sapi.shutdown()` 返回。使用 `custom_sapi.ptr()` 返回的指针期间，不得移动实例。
 
-`ServerVars.registerVariableSafe()` 复制字符串并遵循 PHP 变量名规范化；`registerVariableEx()` 和 `registerKnownVariable()` 消耗输入 zval 内容但不清空源 zval。后者要求名称合法且不能用于 cookie 数组，完整约束见源码注释。
+请求及其 zval 仅限当前线程使用。ZTS 下，新建工作线程在首次请求前调用 `phpz.tsrm.initThread()`，退出前调用 `phpz.tsrm.freeThread()`。所有请求和工作线程须在 `custom_sapi.shutdown()` 前结束。
 
-# [附加模块与执行结果]($heading.id('module-and-execution'))
+## [请求执行]($heading.id('with-request'))
 
-自定义 SAPI 示例将 `phpz.initModuleEntry(...)` 的结果保存在全局变量 `addon_module` 中。启动时调用 `try custom_sapi.startup(&addon_module)`，PHP 随即注册附加模块提供的函数和类。`addon_module` 必须保持有效，直到 `custom_sapi.shutdown()` 返回。常规共享扩展使用 `phpz.module()`。
+在已启动的 SAPI 实例上调用 `withRequest`。每次请求可传入不同的后端。请求回调在 `RINIT` 后执行，参数以元组传入，返回 `void` 或 `!void`。
 
-执行代码使用 `tryEval()`，脚本使用 `tryExecuteScript()`。两者的异常、bailout 和 `exit(0)` 行为不同，且 shutdown 还可能失败，详见[执行 PHP 代码与脚本]($link.page('reference/runtime/scripts'))。本例测试覆盖文件和 `-r` 执行、异常、致命错误、exit 与 shutdown，不代表 HTTP 后端已经验证。
+```zig
+const result = try custom_sapi.withRequest(&backend, .{
+    .path_translated = switch (source) {
+        .file => |path| path,
+        .code => null,
+    },
+}, execute, .{source});
+```
+
+请求关闭时仍可能触发 `ub_write`。`withRequest` 返回后，读取 `backend.output`，并单独检查后端 I/O 错误。
+
+在回调内释放持有的 PHP 值。Zend bailout 可能跳过回调中的 `defer` 和 SAPI 的 `deactivate`，宿主须在 bailout 边界外释放原生资源。
+
+| `RequestResult` | 语义 |
+| --- | --- |
+| `failure` | `null`、回调错误、`error.PhpException` 或 `error.ZendBailout` |
+| `exit_status` | 请求关闭后的 PHP 退出码。`withRequest` 清除待处理的 `exit` / `die` 信号 |
+| `succeeded()` | `failure == null and exit_status == .ok`，仅判断执行结果 |
+
+回调返回 `error.ZendBailout` 时直接记录该错误。若 Zig 回调错误与待处理的 PHP 异常并存，`failure` 保留回调错误，PHP 仍报告异常。仅有 PHP 异常时记录 `error.PhpException`。
+
+| `withRequest` 错误 | 触发条件 |
+| --- | --- |
+| `error.RequestAlreadyActive` | 当前线程已有活动请求或已绑定上下文 |
+| `error.RequestStartupFailed` | 请求启动失败，跳过回调和请求关闭 |
+| `error.RequestShutdownFailed` | `php_request_shutdown()` 未捕获 Zend bailout |
+
+请求启动或关闭失败后，停止接收请求，结束所有工作线程并关闭 PHP。后端和借用的字符串须保持有效至 PHP 关闭完成。
+
+# [请求与响应]($heading.id('request-and-response'))
+
+`phpz.sapi.RequestOptions` 支持 `method`、`request_uri`、`path_translated`、`query_string`、`content_type` 和 `content_length`。`phpz.globals.sapi().requestInfo()` 返回底层视图。借用的字符串须保持有效至请求关闭完成。
+
+PHP 在请求激活时重置协议版本和 `no_headers`。在 `activate` 中调用 `setProtocol()` 和 `setNoHeaders()`。后者也可在请求启动后调用。
+
+- `Headers.status()` 和 `iterator()` 读取响应状态码和头字段。`shouldSendDefaultContentType()` 判断是否发送默认 `Content-Type`。
+- `sapi.addHeader()`、`replaceHeader()`、`deleteHeader()` 和 `deleteAllHeaders()` 修改响应头。PHP 复制输入字节，操作可能触发 bailout。
+- `setResponseCode()` 设置状态码，`sendHeaders()` 发送响应头。
+- `sapi.flush()` 调用后端 `flush` 回调，不刷新 PHP 输出缓冲区。`sapi.requestTime()` 返回请求的 Unix 时间戳（秒）。
+
+`ServerVars.registerVariableSafe()` 复制字符串并规范化变量名。`registerVariableEx()` 和 `registerKnownVariable()` 接管 zval 内容，但不清空源 zval。传入借用值前须复制或增加引用计数。`registerKnownVariable()` 跳过名称解析，仅接受合法变量名，不适用于 Cookie 数组。
+
+# [附加模块与脚本执行]($heading.id('module-and-execution'))
+
+使用 `phpz.initModuleEntry()` 创建内置模块，启动时传入 `custom_sapi.startup(&addon_module)`。动态扩展使用 `phpz.module()`。
+
+`phpz.tryEval()` 执行代码片段，`phpz.tryExecuteScript()` 执行脚本文件。异常和 `exit(0)` 的处理差异见[执行 PHP 代码与脚本]($link.page('reference/runtime/scripts'))。
