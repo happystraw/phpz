@@ -1,0 +1,248 @@
+---
+.title = "导入 PHP 符号",
+.date = .date("2026-12-31T00:00:00"),
+.layout = "doc.shtml",
+.translation_key = "reference/runtime/imports",
+.custom = { "section": "运行时接口" },
+---
+
+```=html
+<span class="release-badge">下一版本</span>
+```
+
+`phpz.imports` 按名称绑定 PHP 核心、扩展或用户定义的函数、类和常量。名称和 Zig 类型在编译期确定，符号在当前 PHP 请求中解析。运行时传入的回调见[类型化回调]($link.page('reference/runtime/calls').ref('typed-call'))。
+
+# [导入函数]($heading.id('import-fn'))
+
+`imports.function(name, Signature)` 返回一个接受位置参数元组的函数。Zig 按 `Signature` 检查元组长度和元素类型。签名中只写返回类型 `T`，绑定后的函数返回错误联合，注释中简写为 `!T`。
+
+```zig
+const phpz = @import("phpz");
+const imports = phpz.imports;
+
+const strlen = imports.function("strlen", fn ([]const u8) usize); // fn (struct { []const u8 }) !usize
+const now = imports.function("time", fn () i64); // fn (@TypeOf(.{})) !i64
+
+pub fn byteCount(text: []const u8) !usize {
+    return strlen(.{text});
+}
+```
+
+`try strlen(.{"hello"})` 返回 `5`。零参数函数仍接收空元组，如 `try now(.{})`。
+
+`@Fn` 可在编译期生成签名。
+
+```zig
+const params = [_]type{ []const u8, i64 };
+const repeat = imports.function("str_repeat", @Fn(&params, &@splat(.{}), []const u8, .{})); // fn (struct { []const u8, i64 }) ![]const u8
+
+pub fn repeatedLength(text: []const u8) !usize {
+    const bytes = try repeat(.{ text, 2 });
+    const len = bytes.len;
+    try imports.release(bytes);
+    return len;
+}
+```
+
+# [导入类和方法]($heading.id('import-method'))
+
+`imports.Class(name)` 绑定 PHP 类或接口。`method` 的第一个参数指定调用方式。
+
+- `.static` 接受参数元组。调用继承的静态方法时，后期静态绑定以导入的类为准。
+- `.object` 依次接受借用的对象和参数元组。Zend 按对象的实际类型分派方法。
+
+```zig
+const String = phpz.zend.String;
+const Object = phpz.zend.Object;
+
+const date_time = imports.Class("DateTimeImmutable"); // type
+const create = date_time.method(.static, "createFromFormat", fn ([]const u8, []const u8) *Object); // fn (struct { []const u8, []const u8 }) !*Object
+const format = date_time.method(.object, "format", fn ([]const u8) *String); // fn (*Object, struct { []const u8 }) !*String
+const atom = date_time.constant("ATOM", *String); // fn () !*String
+
+pub fn formattedLength() !usize {
+    const date = try create(.{ "!Y-m-d", "2026-01-01" });
+    defer date.release();
+    const pattern = try atom();
+    defer pattern.release();
+    const text = try format(date, .{pattern.slice()});
+    defer text.release();
+    return try strlen(.{text.slice()});
+}
+```
+
+`try date_time.entry()` 返回从当前请求借用的 `*phpz.zend.ClassEntry`，必要时触发自动加载。`try date_time.new(.{"today"})` 创建对象并调用构造函数。调用者持有返回的对象。
+
+通过接口绑定实例方法时，接收对象必须实现该接口。
+
+```zig
+const date_interface = imports.Class("DateTimeInterface"); // type
+const getFormat = date_interface.method(.object, "format", fn ([]const u8) *String); // fn (*Object, struct { []const u8 }) !*String
+const getAtom = date_interface.constant("ATOM", *String); // fn () !*String
+
+pub fn today() !*String {
+    const date = try date_time.new(.{"today"});
+    defer date.release();
+    const pattern = try getAtom();
+    defer pattern.release();
+    return try getFormat(date, .{pattern.slice()});
+}
+```
+
+# [导入常量]($heading.id('import-constant'))
+
+`imports.constant(name, T)` 绑定全局常量或命名空间常量。`Class.constant(member, T)` 绑定公开类常量。两者均返回无参函数，例如用 `try versionId()` 读取 `PHP_VERSION_ID`。
+
+```zig
+const versionId = imports.constant("PHP_VERSION_ID", i64); // fn () !i64
+const getDefaults = imports.constant("App\\DEFAULTS", *phpz.zend.Array); // fn () !*phpz.zend.Array
+```
+
+枚举成员按类常量读取。`try ready()` 返回 PHP 枚举对象 `App\Status::Ready`。
+
+```zig
+const status = imports.Class("App\\Status"); // type
+const ready = status.constant("Ready", *phpz.zend.Object); // fn () !*phpz.zend.Object
+```
+
+# [名称解析与大小写]($heading.id('import-names'))
+
+使用完全限定名，开头的 `\` 可省略。`"App\\Tools\\readValue"` 与 `"\\App\\Tools\\readValue"` 等价。查找失败时不会回退到同名全局符号。
+
+函数名、类名、方法名和命名空间名不区分 ASCII 大小写。常量名（不含命名空间前缀）和类常量名区分大小写。非 ASCII 字节按原样匹配。
+
+# [参数与返回类型]($heading.id('import-types'))
+
+导入的函数、方法与 [`tryCallAs`]($link.page('reference/runtime/calls').ref('typed-call')) 使用相同的类型映射。返回类型为 `void` 时丢弃结果。
+
+| PHP 类型 | Zig 类型 |
+|---|---|
+| `int` | `i8`, `i16`, `i32`, `i64`, `isize`, `u8`, `u16`, `u32`, `u64`, `usize` |
+| `float` | `f32`, `f64` |
+| `bool` | `bool` |
+| `string` | `[]const u8`, `[:0]const u8`, `*phpz.zend.String` |
+| `array` | `*phpz.zend.Array` |
+| `object` | `*phpz.zend.Object` |
+| `resource` | `*phpz.zend.Resource` |
+
+传入字节切片时，phpz 将内容复制为 PHP 字符串，保留内嵌的 NUL 字节。Zend 指针参数仅在调用期间借用。
+
+## [可选参数和可空值]($heading.id('import-optional'))
+
+参数遵循[导出函数的规则]($link.page('reference/registration/arguments').ref('typed-optional-example'))。对于上表中的类型 `T`，`?T` 允许省略参数，`phpz.Nullable(T)` 允许显式传入 PHP `null`，`?phpz.Nullable(T)` 同时支持两者。必选参数须在可选参数之前。
+
+以 PHP 函数 `function choose(?int $n = 42): ?int { return $n; }` 为例。
+
+```zig
+const choose = imports.function("choose", fn (?phpz.Nullable(i64)) ?i64); // fn (struct { ?phpz.Nullable(i64) }) !?i64
+
+fn choices() ![3]?i64 {
+    return .{
+        try choose(.{null}),             // 42
+        try choose(.{.null}),            // null
+        try choose(.{.{ .value = 0 }}), // 0
+    };
+}
+```
+
+省略的参数仍占用元组中的对应位置。PHP 的 `func_num_args()` 不计入末尾省略的参数。省略中间参数时，Zend 用默认值补齐该位置。若无默认值，PHP 会报错。
+
+`tryCallAs` 和 `Class.new` 从元组推断参数类型。`.{null}` 省略参数，`.{.null}` 显式传入 PHP `null`。
+
+可空返回值优先使用 `?T`。以下规则也适用于常量。
+
+| 声明的返回类型 | PHP 返回 `null` | PHP 返回类型匹配的值 `v` |
+|---|---|---|
+| `T` | `error.TypeMismatch` | `v` |
+| `?T` | `null` | `v` |
+| `phpz.Nullable(T)` | `.null` | `.{ .value = v }` |
+| `?phpz.Nullable(T)` | `.null` | `.{ .value = v }` |
+
+返回类型为 `?phpz.Nullable(T)` 时，调用成功后外层可选值始终存在。PHP `null` 对应内层 `.null`。
+
+## [联合类型和可变参数]($heading.id('import-mixed-variadic'))
+
+`phpz.Mixed` 用标签区分返回值类型。`strpos` 匹配成功时返回整数偏移量（可能为 `0`），未匹配时返回 `false`。
+
+```zig
+const Position = phpz.Mixed(&.{ .int, .bool });
+const strpos = imports.function("strpos", fn ([]const u8, []const u8) Position); // fn (struct { []const u8, []const u8 }) !Position
+
+pub fn indexOf(text: []const u8, needle: []const u8) !?i64 {
+    return switch (try strpos(.{ text, needle })) {
+        .int => |offset| offset,
+        .bool => null,
+    };
+}
+```
+
+`phpz.Variadic` 必须是最后一个参数。它借用剩余的位置参数和额外的命名参数，可原样转发给 PHP。
+
+```zig
+const collect = imports.function("App\\collect", fn ([]const u8, phpz.Variadic) *phpz.zend.Array); // fn (struct { []const u8, phpz.Variadic }) !*phpz.zend.Array
+
+pub fn forward(rest: phpz.Variadic) !*phpz.zend.Array {
+    return collect(.{ "first", rest });
+}
+```
+
+## [引用和资源]($heading.id('import-references'))
+
+按引用传参使用 `*phpz.zend.Reference`。调用后通过 `ref.val()` 读取更新后的值。
+
+若 `App` 命名空间中定义了 `function &counter() { static $n = 0; return $n; }`，将返回类型声明为 `*phpz.zend.Reference` 可保留 PHP 引用。`ref.set` 直接修改 `$n`。
+
+```zig
+const counterRef = imports.function("App\\counter", fn () *phpz.zend.Reference); // fn (@TypeOf(.{})) !*phpz.zend.Reference
+
+pub fn resetCounter() !void {
+    const ref = try counterRef(.{});
+    defer ref.release();
+    try ref.set(.int, 0);
+}
+```
+
+`get_resource_type` 借用资源并返回类型名称。
+
+```zig
+const resourceType = imports.function("get_resource_type", fn (*phpz.zend.Resource) *String); // fn (struct { *phpz.zend.Resource }) !*String
+
+pub fn describe(resource: *phpz.zend.Resource) !*String {
+    return resourceType(.{resource});
+}
+```
+
+# [返回值所有权与释放]($heading.id('typed-call-ownership'))
+
+导入的函数、方法、常量和 `tryCallAs` 遵循相同的所有权规则。用 `try imports.release(result)` 释放持有的结果。不得释放借用的参数或已移交给 PHP 的值。
+
+| 结果类型 | 所有权与释放方式 |
+|---|---|
+| Zend 字符串、数组、对象和资源 | 调用者持有一份引用。使用 `slice()` 返回的切片期间须保留原字符串。 |
+| `[]const u8`、`[:0]const u8` | 独立的字节副本，保留内嵌 NUL。使用 `imports.release` 释放原切片。 |
+| `*phpz.Zval` | 可接收任意 PHP 值。`imports.release` 释放该值和单独分配的 zval。 |
+| `*phpz.zend.Reference` | 保留 PHP 按引用返回的引用容器。其他结果类型读取引用指向的值。 |
+| `phpz.Mixed`、`?T`、`phpz.Nullable(T)` | `imports.release` 只释放当前分支持有的内容。整数等标量无需清理。 |
+
+# [错误处理]($heading.id('import-errors'))
+
+调用和读取操作只能在 PHP 请求中执行。方法必须公开且有具体实现。方法不存在时不会触发 `__call` 或 `__callStatic`。
+
+| 条件 | 错误 |
+|---|---|
+| 在请求外调用 | `error.CallFailed` |
+| 函数不存在 | `error.FunctionNotFound` |
+| 类不存在 | `error.ClassNotFound` |
+| 常量不存在或不可访问 | `error.ConstantNotFound` |
+| 方法不存在 | `error.MethodNotFound` |
+| 调用抽象方法 | `error.AbstractMethod` |
+| 方法或构造函数非公开 | `error.MethodNotPublic` |
+| 调用方式（`.static` 或 `.object`）与方法声明不符 | `error.MethodKindMismatch` |
+| 接收对象与绑定的类或接口不匹配 | `error.InvalidReceiver` |
+| 返回值与声明的类型不匹配 | `error.TypeMismatch` |
+| 整数实参超出 PHP `int` 范围 | `error.ArgumentOutOfRange` |
+| 返回的整数超出目标类型范围，或有限浮点数超出 `f32` 范围 | `error.ReturnValueOutOfRange` |
+
+返回值的 PHP 类型须与声明的 Zig 类型匹配。例如，若 `createFromFormat` 返回 `false`，上例中的 `create` 会返回 `error.TypeMismatch`。
+
+PHP 异常、退出信号和 Zend bailout 分别对应 `error.PhpException`、`error.UnwindExit` 和 `error.ZendBailout`。清理原生资源后须继续传播这些错误。析构期间发生的上述错误优先于类型转换错误。

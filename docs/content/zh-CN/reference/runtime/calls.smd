@@ -6,6 +6,8 @@
 .custom = { "section": "运行时接口" },
 ---
 
+编译期已知 PHP 符号名称和类型时，参见[导入 PHP 符号]($link.page('reference/runtime/imports'))。
+
 # [解析 PHP 可调用值]($heading.id('parse-callable-argument'))
 
 类型化处理器直接接收 `*phpz.zend.Callable`：
@@ -43,6 +45,26 @@ try callback.call(ctx.retval.ptr(), .{number}, null);
 借用参数须在调用期间有效。接收返回值的 zval 由调用者提供，结果由调用者拥有；接口不释放该 zval 的旧内容。传 null 则丢弃结果，可能执行析构器。
 
 命名参数表的字符串键对应参数名；整数键追加位置参数，并且在迭代顺序中必须先于字符串键。重复、未知参数和引用规则交给 Zend 处理。
+
+# [类型化回调]($heading.id('typed-call'))
+
+```=html
+<span class="release-badge">下一版本</span>
+```
+
+`callback.tryCallAs(T, args)` 从元组 `args` 推断位置参数的类型，按 `T` 读取返回值。PHP 负责校验回调参数。
+
+```zig
+pub fn apply(callback: *phpz.zend.Callable, value: i64) !i64 {
+    return callback.tryCallAs(i64, .{value});
+}
+```
+
+在 PHP stub 中声明 `function apply(callable $callback, int $value): int {}`。调用 `apply(fn(int $n) => $n * 2, 21)` 会返回 `42`。
+
+`tryCallAs` 与 `phpz.imports` 共用[类型转换]($link.page('reference/runtime/imports').ref('import-types'))、[返回值所有权]($link.page('reference/runtime/imports').ref('typed-call-ownership'))和[异常传播]($link.page('reference/runtime/imports').ref('import-errors'))规则。
+
+用 `try callback.tryCallAs(void, .{})` 丢弃返回值。若需单独传入命名参数表，使用 `tryCall`。
 
 # [独占调用]($heading.id('exclusive-callable-invocation'))
 
