@@ -32,33 +32,41 @@ pub fn build(b: *std.Build) void {
         .windows_debug = windows_debug,
         .shared = shared,
     });
-    const mod = b.createModule(.{
-        .root_source_file = b.path("src/main.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    const exe = phpz.addSapiExecutable(b, .{
-        .name = "custom-sapi",
-        .root_module = mod,
-        // SPC's Windows static libraries use the static C runtime.
-        .linkage = if (target.result.os.tag == .windows and !shared) .static else null,
-    });
-    for (libraries) |name| mod.linkSystemLibrary(name, .{
-        .use_pkg_config = .no,
-        .preferred_link_mode = if (shared) .dynamic else .static,
-    });
-    for (frameworks) |name| mod.linkFramework(name, .{});
-    for (symbols) |name| exe.forceUndefinedSymbol(name);
-    if (target.result.os.tag != .windows and shared) {
-        if (php_lib_dir) |dir| mod.addRPath(.{ .cwd_relative = dir });
+    const test_step = b.step("run-tests", "Test the custom SAPI and request lifecycle");
+    const install_tests = b.step("install-tests", "Install the request lifecycle test executable");
+    inline for (.{ false, true }) |testing| {
+        const mod = b.createModule(.{
+            .root_source_file = b.path(if (testing) "tests/requests.zig" else "src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        const exe = phpz.addSapiExecutable(b, .{
+            .name = if (testing) "request-tests" else "custom-sapi",
+            .root_module = mod,
+            // SPC's Windows static libraries use the static C runtime.
+            .linkage = if (target.result.os.tag == .windows and !shared) .static else null,
+        });
+        for (libraries) |lib| mod.linkSystemLibrary(lib, .{
+            .use_pkg_config = .no,
+            .preferred_link_mode = if (shared) .dynamic else .static,
+        });
+        for (frameworks) |framework| mod.linkFramework(framework, .{});
+        for (symbols) |symbol| exe.forceUndefinedSymbol(symbol);
+        if (target.result.os.tag != .windows and shared) {
+            if (php_lib_dir) |dir| mod.addRPath(.{ .cwd_relative = dir });
+        }
+        if (!testing) {
+            b.installArtifact(exe);
+            const run = b.addSystemCommand(&.{"php"});
+            run.addFileArg(b.path("tests/run.php"));
+            run.addArtifactArg(exe);
+            test_step.dependOn(&run.step);
+        } else {
+            install_tests.dependOn(&b.addInstallArtifact(exe, .{}).step);
+            test_step.dependOn(&b.addRunArtifact(exe).step);
+        }
     }
-    b.installArtifact(exe);
-    const test_step = b.step("run-tests", "Test the custom SAPI executable");
-    const run = b.addSystemCommand(&.{"php"});
-    run.addFileArg(b.path("tests/run.php"));
-    run.addArtifactArg(exe);
-    test_step.dependOn(&run.step);
 
     // Regenerate arginfo only when explicitly requested.
     const gen_stub_step = b.step("gen-stub", "Regenerate arginfo from the PHP stub");

@@ -33,7 +33,7 @@ run() {
 test_configuration() {
     local linkage=$1 ts=$2 build_type=$3
     local case_dir="$work/$linkage-$ts-$build_type"
-    local include lib source flags name binary runtime='' key value
+    local include lib source flags name binary request_tests runtime='' key value
     local zts=false debug=false shared=true i php_major php_minor
     local extra=() command=() dependencies=()
     export PHP_BUILD_TS=$ts PHP_BUILD_DEBUG=0
@@ -131,12 +131,14 @@ test_configuration() {
     fi
 
     binary="$case_dir/out/bin/custom-sapi"
+    request_tests="$case_dir/out/bin/request-tests"
     if [[ $system == Windows ]]; then
         extra+=(-Dtarget=x86_64-windows-msvc "-Dwindows-zts=$zts" "-Dwindows-debug=$debug")
         binary+=.exe
+        request_tests+=.exe
     fi
     cd "$example"
-    run "$zig" build -Doptimize=ReleaseSafe "-Dshared=$shared" \
+    run "$zig" build install install-tests -Doptimize=ReleaseSafe "-Dshared=$shared" \
         "-Dphp-include-dir=$include" "-Dphp-lib-dir=$lib" --prefix "$case_dir/out" "${extra[@]}"
     if [[ -n $runtime ]]; then cp "$runtime/"*.dll "$(dirname "$binary")/"; fi
 
@@ -152,6 +154,7 @@ test_configuration() {
         echo "PHP linkage mismatch: expected $linkage, got $actual" >&2; return 1
     fi
     run "$php" -n "$example/tests/run.php" "$binary"
+    run "$request_tests"
 }
 
 # A separate Bash process preserves errexit while the parent collects failures.
