@@ -24,8 +24,14 @@ fn dumpValue(input: *phpz.Zval, depth: usize) phpz.exception.Error!void {
     var owned: phpz.c.zval = undefined;
     phpz.Zval.raw.copy(&owned, input.ptr());
     const value = phpz.Zval.from(&owned);
-    defer value.release();
+    const result = renderValue(value, depth);
+    // Releasing the last reference can run a PHP destructor.
+    value.release();
+    try phpz.exception.check();
+    return result;
+}
 
+fn renderValue(value: *phpz.Zval, depth: usize) phpz.exception.Error!void {
     try indent(depth);
     switch (value.kind()) {
         .null => try write("NULL\n"),

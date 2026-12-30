@@ -51,6 +51,25 @@ try {
 ob_end_flush();
 $partial = ob_get_clean();
 var_dump($message, str_contains($partial, 'unreachable'));
+
+// Releasing the temporary copy must stop rendering if the destructor throws.
+class DumpChild {
+    public function __destruct() { throw new LogicException('destructor stopped'); }
+}
+$parent = new class { public $child; };
+$parent->child = new DumpChild();
+ob_start();
+ob_start(static function ($chunk) use ($parent) {
+    if (str_contains($chunk, DumpChild::class)) $parent->child = null;
+    return '';
+}, 1);
+try {
+    MyPHPExt\Dumper::dump($parent);
+} catch (LogicException $e) {
+    $destructorMessage = $e->getMessage();
+}
+ob_end_flush();
+var_dump($destructorMessage, ob_get_clean());
 ?>
 --EXPECTF--
 int(1)
@@ -87,3 +106,5 @@ bool(true)
 string(7) "changed"
 string(14) "output stopped"
 bool(false)
+string(18) "destructor stopped"
+string(0) ""
