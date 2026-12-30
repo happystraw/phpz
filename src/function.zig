@@ -269,12 +269,18 @@ pub fn checkDeclaration(
     description: []const u8,
     entry: *const zend.FunctionEntry,
     func: anytype,
-    options: struct { receiver: bool = false, result: bool = true },
+    options: struct { receiver: ?type = null, result: bool = true },
 ) void {
     stub.checkFunctionEntry(entry, description);
-    if (entry.ptr().arg_info == null) return;
     const params = @typeInfo(@TypeOf(func)).@"fn".param_types;
-    const start: usize = @intFromBool(options.receiver);
+    if (options.receiver) |T| {
+        if (params.len == 0 or (params[0] != *T and params[0] != *const T)) {
+            @compileError("instance method " ++ description ++ " must take *" ++ @typeName(T) ++
+                " or *const " ++ @typeName(T) ++ " as its first parameter");
+        }
+    }
+    if (entry.ptr().arg_info == null) return;
+    const start: usize = @intFromBool(options.receiver != null);
     const has_context = params.len > start and (params[start] == Ctx or params[start] == GuardCtx);
     const types = params[start + @intFromBool(has_context) ..];
     @setEvalBranchQuota(stub.declarationQuota(params.len));
