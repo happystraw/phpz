@@ -58,7 +58,7 @@ pub fn createFromFn(comptime func: anytype, destination: *Zval) void {
 /// The handler must remain valid for the closure's lifetime.
 /// Creation may trigger a Zend bailout, which must terminate the request.
 pub fn createFromHandler(handler: *const Handler, destination: *Zval) void {
-    std.debug.assert(destination.is(.undef) or destination.is(.null));
+    std.safety.assert(destination.is(.undef) or destination.is(.null));
     const name = String.init("{closure}", false);
     defer name.release();
     var function: c.zend_function = .{ .internal_function = std.mem.zeroes(c.zend_internal_function) };

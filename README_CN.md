@@ -10,7 +10,7 @@ phpz 为 PHP C API 提供 Zig 绑定，让你可以用 Zig 编写 PHP 扩展。
 
 ## 环境要求
 
-- Zig 0.17.0
+- zig: 0.18.0
 - PHP 8.2–8.6，支持 NTS 和 ZTS。支持的平台包括 Linux（x86_64、aarch64）、macOS（x86_64、aarch64）和 Windows（MSVC x64）。
 
 ## 功能

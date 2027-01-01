@@ -567,7 +567,7 @@ pub const Array = opaque {
         /// Like append(), for builders created with enough capacity for every element.
         pub inline fn appendAssumeCapacity(self: *ListBuilder, comptime zk: Zval.Kind, value: Zval.Type(zk)) void {
             if (zk == .undef) @compileError("expected a defined value, found IS_UNDEF");
-            std.debug.assert(self.cursor != self.end);
+            std.safety.assert(self.cursor != self.end);
             Zval.raw.set(&self.cursor[0], zk, value);
             self.cursor += 1;
         }
@@ -805,7 +805,7 @@ pub const Array = opaque {
         index: ?u32,
 
         pub fn init(array: *Array) MutableIterator {
-            std.debug.assert(!array.isImmutable());
+            std.safety.assert(!array.isImmutable());
             const ht = array.ptr();
             return .{ .ht = ht, .index = c.zend_hash_iterator_add(ht, validPos(ht, 0)) };
         }

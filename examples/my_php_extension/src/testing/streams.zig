@@ -128,13 +128,13 @@ fn checkFileOptions(path: [:0]const u8) !void {
     try first.lock(.exclusive, false);
     // Windows and flock-based systems lock independently opened handles separately.
     // Other systems may implement PHP locks with process-scoped fcntl locks.
-    if (@import("builtin").os.tag == .windows or @hasDecl(phpz.c, "HAVE_FLOCK")) {
+    if (@import("builtin").target.os.tag == .windows or @hasDecl(phpz.c, "HAVE_FLOCK")) {
         try expectError(error.WouldBlock, second.lock(.exclusive, true));
     }
     try first.unlock();
     try second.lock(.exclusive, true);
     try second.unlock();
-    if (@import("builtin").os.tag != .windows) {
+    if (@import("builtin").target.os.tag != .windows) {
         // Native streams return the old blocking mode (including success == 1).
         try first.setBlocking(false);
         try first.setBlocking(true);

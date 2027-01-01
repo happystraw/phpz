@@ -2,12 +2,12 @@
     .name = .phpz,
     .version = "0.2.0",
     .fingerprint = 0x935004cc3861700f,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.18.0-dev.2032+ce820ab09",
     .minimum_php_version = "8.2",
     .dependencies = .{
         .translate_c = .{
-            .url = "https://codeberg.org/ziglang/translate-c/archive/2.0.2.tar.gz",
-            .hash = "translate_c-2.0.2-Q_BUWvBNBwBgPKQJPblip6M7AHNK_IPNPmyv4rSIQMQc",
+            .url = "https://codeberg.org/ziglang/translate-c/archive/126a4b3c96c4657cbb877ed0425c2d2190c06827.tar.gz",
+            .hash = "translate_c-3.0.0-dev.5-Q_BUWt6oBwCRoMpKmusPDPUAY9lyMykScprByh3xK_wU",
         },
     },
     .paths = .{

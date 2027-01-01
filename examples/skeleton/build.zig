@@ -21,15 +21,15 @@ pub fn build(b: *std.Build) void {
 
     // Initialize phpz and translate PHP headers.
     const phpz_dep = b.dependency("phpz", .{});
-    const phpz = Phpz.init(phpz_dep, .{
+    const phpz = Phpz.init(b, phpz_dep, .{
         .translator = .{
             .c_source_file = b.path("skeleton.h"),
             .target = target,
             .optimize = optimize,
         },
-        .libc_file = if (libc_file) |file| .{ .cwd_relative = file } else null,
-        .php_include_dir = .{ .cwd_relative = php_include_dir },
-        .php_lib_dir = if (php_lib_dir) |lib_dir| .{ .cwd_relative = lib_dir } else null,
+        .libc_file = if (libc_file) |file| b.graph.cwdRelativePath(file) else null,
+        .php_include_dir = b.graph.cwdRelativePath(php_include_dir),
+        .php_lib_dir = if (php_lib_dir) |lib_dir| b.graph.cwdRelativePath(lib_dir) else null,
         .windows_zts = windows_zts,
         .windows_debug = windows_debug,
         .shared = shared,

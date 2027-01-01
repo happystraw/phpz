@@ -10,7 +10,7 @@ A Zig framework for building PHP extensions with PHP C API bindings.
 
 ## Requirements
 
-- zig: 0.17.0
+- zig: 0.18.0
 - php: 8.2-8.6 (NTS/ZTS) on Linux (x86_64/aarch64), macOS (x86_64/aarch64), Windows MSVC (x64)
 
 ## Features

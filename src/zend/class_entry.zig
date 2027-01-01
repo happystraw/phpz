@@ -269,7 +269,7 @@ pub const ClassEntry = opaque {
             .float => c.zend_update_static_property_double(ce, prop_name.ptr, prop_name.len, prop_value),
             .string => c.zend_update_static_property_stringl(ce, prop_name.ptr, prop_name.len, prop_value.ptr, prop_value.len),
             .mixed => blk: {
-                std.debug.assert(!Zval.raw.is(prop_value, .reference));
+                std.safety.assert(!Zval.raw.is(prop_value, .reference));
                 break :blk c.zend_update_static_property(ce, prop_name.ptr, prop_name.len, prop_value);
             },
             .reference => @compileError("property writes do not accept .reference; pass reference.val() with .mixed instead"),

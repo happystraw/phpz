@@ -41,7 +41,7 @@ const stub_hash_length = std.crypto.hash.Sha1.digest_length * 2;
 fn computeStubHash(stub: []const u8) [stub_hash_length]u8 {
     var sha1 = std.crypto.hash.Sha1.init(.{});
     var offset: usize = 0;
-    while (std.mem.indexOfPos(u8, stub, offset, "\r\n")) |index| {
+    while (std.mem.findPos(u8, stub, offset, "\r\n")) |index| {
         sha1.update(stub[offset..index]);
         sha1.update("\n");
         offset = index + 2;
@@ -60,10 +60,10 @@ const ParseArginfoHashError = error{
 
 fn parseArginfoHash(arginfo: []const u8) ParseArginfoHashError![]const u8 {
     const marker = "* Stub hash: ";
-    const marker_index = std.mem.indexOf(u8, arginfo, marker) orelse return error.MissingStubHash;
+    const marker_index = std.mem.find(u8, arginfo, marker) orelse return error.MissingStubHash;
     const value = arginfo[marker_index + marker.len ..];
     // Newer generators can add another metadata line before closing the comment.
-    const end = std.mem.indexOfAny(u8, value, " \t\r\n") orelse value.len;
+    const end = std.mem.findAny(u8, value, " \t\r\n") orelse value.len;
     const hash = value[0..end];
     if (hash.len != stub_hash_length) return error.InvalidStubHash;
     for (hash) |ch| {

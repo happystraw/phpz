@@ -126,7 +126,7 @@ pub const Function = opaque {
         destination: *Zval,
         options: struct { object: ?*Object = null, called_scope: ?*ClassEntry = null },
     ) ClosureError!void {
-        std.debug.assert(destination.is(.undef) or destination.is(.null));
+        std.safety.assert(destination.is(.undef) or destination.is(.null));
         const func = self.ptr();
         const flags = func.common.fn_flags;
         if ((self.kind() != .internal and self.kind() != .user) or

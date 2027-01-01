@@ -595,7 +595,7 @@ fn coerce(comptime kind: ExpectArgKind, identifier: Identifier, zv: *c.zval, exp
             var value: f64 = undefined;
             if (comptime c.PHP_VERSION_ID >= 80600) {
                 value = c.zend_parse_arg_double_slow(zv, arg_num);
-                if (std.math.isNan(value)) return identifier.expectedTypeError(expected, zv);
+                if (std.math.float.isNan(value)) return identifier.expectedTypeError(expected, zv);
             } else {
                 if (!c.zend_parse_arg_double_slow(zv, &value, arg_num)) return identifier.expectedTypeError(expected, zv);
             }
@@ -635,7 +635,7 @@ fn extractTypedValue(identifier: Identifier, zv: *c.zval, comptime spec: ExpectA
         .float => blk: {
             const value = Zval.raw.asUnchecked(zv, .float);
             if (comptime T == f32) {
-                if (std.math.isFinite(value) and @abs(value) > std.math.floatMax(f32)) {
+                if (std.math.float.isFinite(value) and @abs(value) > std.math.float.max(f32)) {
                     return identifier.valueError("must be within the finite f32 range or be INF, -INF or NAN", .{});
                 }
             }

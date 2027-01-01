@@ -4,7 +4,7 @@ const exception = @import("exception.zig");
 const Zval = @import("zval.zig").Zval;
 const String = @import("zend/string.zig").String;
 
-pub const EncodeFlags = packed struct(c_int) {
+pub const EncodeFlags = bitpack struct(c_int) {
     hex_tag: bool = false,
     hex_amp: bool = false,
     hex_apos: bool = false,
@@ -23,7 +23,7 @@ pub const EncodeFlags = packed struct(c_int) {
     _reserved22: u10 = 0,
 };
 
-pub const DecodeFlags = packed struct(c.zend_long) {
+pub const DecodeFlags = bitpack struct(c.zend_long) {
     object_as_array: bool = false,
     bigint_as_string: bool = false,
     _reserved2: u18 = 0,
@@ -51,7 +51,7 @@ pub const DecodeError = exception.Error || error{ InvalidDepth, JsonDecodeFailed
 /// Updates PHP's json_last_error() state; does not synthesize JsonException.
 pub fn encode(value: *Zval, options: EncodeOptions) EncodeError!*String {
     const depth = try checkedDepth(options.depth);
-    std.debug.assert(options.flags._reserved12 == 0 and options.flags._reserved22 == 0);
+    std.safety.assert(options.flags._reserved12 == 0 and options.flags._reserved22 == 0);
     var buffer: c.smart_str = std.mem.zeroes(c.smart_str);
     errdefer c.smart_str_free(&buffer);
     const flags = @backingInt(options.flags);
@@ -69,8 +69,8 @@ pub fn encode(value: *Zval, options: EncodeOptions) EncodeError!*String {
 /// Requires an active request; bailouts propagate. Invalid JSON is JsonDecodeFailed.
 /// Successful decoding does not reset PHP's json_last_error() state.
 pub fn decode(destination: *Zval, input: []const u8, options: DecodeOptions) DecodeError!void {
-    std.debug.assert(destination.is(.undef) or destination.is(.null));
-    std.debug.assert(options.flags._reserved2 == 0 and options.flags._reserved22 == 0);
+    std.safety.assert(destination.is(.undef) or destination.is(.null));
+    std.safety.assert(options.flags._reserved2 == 0 and options.flags._reserved22 == 0);
     const depth = try checkedDepth(options.depth);
     const flags = @backingInt(options.flags);
     const result = c.php_json_decode_ex(destination.ptr(), input.ptr, input.len, flags, depth);

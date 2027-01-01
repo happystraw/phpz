@@ -19,5 +19,5 @@ pub fn checkArgumentDeclaration(ctx: phpz.Ctx) !bool {
     } else {
         _ = try ctx.call.expectArgs(&.{ .{ .string = .{} }, .{ .mixed = .{ .optional = true } } }, {});
     }
-    return builtin.mode == .debug;
+    return builtin.optimize == .debug;
 }

@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.safety.assert;
 
 const c = @import("../root.zig").c;
 const zend = @import("../zend.zig");
